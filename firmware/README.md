@@ -145,7 +145,7 @@ Build `dryer-1roll-v2` (`-D DRYER_BOARD_V2=1`) for an **ESP32-S3-DevKitC-1 N16R8
   - **Temperature drift:** `POST /api/scale/learn {"start":true}` with a reel left on, then run one Dry cycle. It logs both cells against the chamber temperature once a minute, fits a line per cell (`DriftFit`, at least 15 °C of range), and subtracts it from then on. It stops by itself when the cycle ends, after 8 h, or on `{"start":false}`.
   - `/api/state` adds `scale.cells` (left/right grams), `scale.calibrated`, `scale.cal_status`, `scale.drift` and `touch_flip`; the `filament` object and `exhaust` aren't sent.
 - **65 °C cap** on every setpoint (`Controller::setMaxC`): the load cells sit in the chamber.
-- **Filament feeder:** a stepper on an Ender 3 extruder, driven by a TMC2209 (TMCStepper 0.7.3 over UART, FastAccelStepper 0.30.15 for the pulses).
+- **Filament feeder:** a 23 mm NEMA17 (17HS4023, 1.0 A) on an Ender 3 extruder, driven by a TMC2209 (TMCStepper 0.7.3 over UART, FastAccelStepper 0.30.15 for the pulses).
   - **Logic:** `Feeder` in `DryerCore` decides, with 8 host tests; `main.cpp` moves the motor.
   - **Load:** runs until the driver's DIAG reports a stall: StallGuard4 in StealthChop, `SGTHRS`. Stalls in the first 40 mm are ignored. It also stops at `feeder_max_mm`, or when the inlet switch empties. New filament held in the inlet for 0.8 s starts a load.
   - **Unload:** pulls back the loaded length plus 60 mm (1.5 m plus 60 mm if unknown).

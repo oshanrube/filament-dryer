@@ -218,7 +218,7 @@ def schematic():
         y = TY + 30 + i * 18
         d.term(1230, y, lab, "end")
         d.wire([(1230, y), (1290, y)], col, 2.4)
-    d.plain(1290, TY + 10, 150, 90, [("M1 stepper", "r"), ("K1C motor on the", "p"), ("Ender 3 extruder", "p")])
+    d.plain(1290, TY + 10, 150, 90, [("M1 NEMA17", "r"), ("23 mm, 1.0 A, on the", "p"), ("Ender 3 extruder", "p")])
     d.text(1300, TY + 120, "coil pairs: find them with a meter", "p")
     # inlet switch
     d.wire([(RX, 625), (950, 625), (950, 790)], BROWN, 2)

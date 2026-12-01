@@ -63,7 +63,7 @@
 </ul>
 
 <h2 id="feeder">Filament feeder</h2>
-<p>An Ender 3 (MK8) extruder driven by a K1C extruder stepper sits at the box exit, in the cool bay, with an Ender 3 runout-sensor housing in front of it as the inlet switch. The stepper's TMC2209 driver measures the motor's load as it turns (<em>StallGuard</em>), so the feeder can feel when the filament stops.</p>
+<p>An Ender 3 (MK8) extruder on a 23 mm NEMA17 stepper (17HS4023, 1.0 A) sits at the box exit, in the cool bay, with an Ender 3 runout-sensor housing in front of it as the inlet switch. The stepper's TMC2209 driver measures the motor's load as it turns (<em>StallGuard</em>), so the feeder can feel when the filament stops.</p>
 <ol>
   <li><strong>Load:</strong> push the new reel's filament into the inlet. After a moment, the feeder grips it and runs it down the tube at 40 mm/s. You can also press <em>Load</em>.</li>
   <li><strong>Stop:</strong> when the tip reaches the printer's extruder gears, it can't go further. The load jumps, the driver flags a stall, and the feeder stops and remembers how far it fed.
@@ -78,8 +78,8 @@
 <p><strong>Learning the stall, once:</strong> with filament in the feeder and the tube free at the printer end, press <em>Learn</em>. It pushes 150 mm out, measures the load while running free, sets the stall threshold, and pulls the filament back. The threshold can also be nudged with − / + on the Feeder screen. Until it's learnt, loads stop at the maximum length.</p>
 <p><strong>Before the first run:</strong></p>
 <ul>
-  <li><strong>The motor must fit the extruder:</strong> a NEMA17 face (31 mm hole spacing) and a plain 5 mm shaft long enough for the MK8 gear. Take any gear off the K1C motor's shaft.</li>
-  <li><strong>Driver current:</strong> set it from the motor's label with <code>feeder_current</code>. The default is 400 mA, so it stalls before it grinds the filament.</li>
+  <li><strong>Motor:</strong> the NEMA17 bolts straight onto the Ender 3 extruder; the MK8 gear goes on its 5 mm shaft, grub screw on the flat.</li>
+  <li><strong>Driver current:</strong> the default 400 mA (about 40 % of the motor's 1.0 A) pushes filament easily and stalls before the gears grind it. Raise <code>feeder_current</code> only if loads stop early.</li>
   <li><strong>Feed length:</strong> check 100 mm feeds 100 mm. The default is 93 steps/mm, the Ender 3 extruder at 1/16 microstepping; adjust <code>feeder_steps_per_mm</code> if not.</li>
 </ul>
 

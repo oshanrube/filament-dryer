@@ -80,7 +80,7 @@
 <header>
   <h1>Single-Reel Dryer v2: Twin Scale</h1>
   <p class="lead">The single-reel box with its axle resting on two load cells, one under each end, so the reel weighs right wherever it sits on the axle. A 12 V 150 W PTC heater and a blower, an SHT40 probe for chamber temperature and humidity, a heater-outlet probe, and a 2.8" colour touch screen on the front. A filament feeder (a stepper on an Ender 3 extruder) loads a new reel by itself: push the filament in and it runs it down the tube until it feels the printer's extruder. Hand-built on perfboard from through-hole parts and AliExpress modules, running the dryer firmware on an ESP32-S3 board. No motion sensor in the box: the BTT SFS goes on the printer.</p>
-  <p class="meta">Plan as of 2026-11-27 · parts about US$161 per box, housing filament and a crimp kit included.</p>
+  <p class="meta">Plan as of 2026-11-27 · parts about US$167 per box, housing filament and a crimp kit included.</p>
   <div class="links">
     <a href="wiring.svg">Schematic (SVG)</a>
     <a href="images/perfboard.svg">Perfboard layout</a>
@@ -142,7 +142,7 @@
 </ul>
 
 <h2 id="feeder">Filament feeder</h2>
-<p>An Ender 3 (MK8) extruder driven by a K1C extruder stepper sits at the box exit, in the cool bay, with an Ender 3 runout-sensor housing in front of it as the inlet switch. The stepper's TMC2209 driver measures the motor's load as it turns (<em>StallGuard</em>), so the feeder can feel when the filament stops.</p>
+<p>An Ender 3 (MK8) extruder on a 23 mm NEMA17 stepper (17HS4023, 1.0 A) sits at the box exit, in the cool bay, with an Ender 3 runout-sensor housing in front of it as the inlet switch. The stepper's TMC2209 driver measures the motor's load as it turns (<em>StallGuard</em>), so the feeder can feel when the filament stops.</p>
 <ol>
   <li><strong>Load:</strong> push the new reel's filament into the inlet. After a moment, the feeder grips it and runs it down the tube at 40 mm/s. You can also press <em>Load</em>.</li>
   <li><strong>Stop:</strong> when the tip reaches the printer's extruder gears, it can't go further. The load jumps, the driver flags a stall, and the feeder stops and remembers how far it fed.
@@ -157,8 +157,8 @@
 <p><strong>Learning the stall, once:</strong> with filament in the feeder and the tube free at the printer end, press <em>Learn</em>. It pushes 150 mm out, measures the load while running free, sets the stall threshold, and pulls the filament back. The threshold can also be nudged with − / + on the Feeder screen. Until it's learnt, loads stop at the maximum length.</p>
 <p><strong>Before the first run:</strong></p>
 <ul>
-  <li><strong>The motor must fit the extruder:</strong> a NEMA17 face (31 mm hole spacing) and a plain 5 mm shaft long enough for the MK8 gear. Take any gear off the K1C motor's shaft.</li>
-  <li><strong>Driver current:</strong> set it from the motor's label with <code>feeder_current</code>. The default is 400 mA, so it stalls before it grinds the filament.</li>
+  <li><strong>Motor:</strong> the NEMA17 bolts straight onto the Ender 3 extruder; the MK8 gear goes on its 5 mm shaft, grub screw on the flat.</li>
+  <li><strong>Driver current:</strong> the default 400 mA (about 40 % of the motor's 1.0 A) pushes filament easily and stalls before the gears grind it. Raise <code>feeder_current</code> only if loads stop early.</li>
   <li><strong>Feed length:</strong> check 100 mm feeds 100 mm. The default is 93 steps/mm, the Ender 3 extruder at 1/16 microstepping; adjust <code>feeder_steps_per_mm</code> if not.</li>
 </ul>
 
@@ -260,7 +260,7 @@
 <p>Flash <code>dryer-1roll-v2-full.bin</code> at 0x0 the first time; after that, upload <code>dryer-1roll-v2.bin</code> at <code>/update</code>.</p>
 
 <h2 id="parts">Parts</h2>
-<p>All from AliExpress, through-hole where there's a choice. About US$161 per box, housing filament, a crimp kit and the "buy 2" spares included. Also available as <a href="bom.csv">bom.csv</a>.</p>
+<p>All from AliExpress, through-hole where there's a choice. About US$167 per box, housing filament, a crimp kit and the "buy 2" spares included. Also available as <a href="bom.csv">bom.csv</a>.</p>
 <h3>Control electronics (≈ US$22)</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
@@ -299,13 +299,13 @@
 <tr><td>Heater-outlet probe: DS18B20 waterproof 1 m</td><td>1</td><td>DS18B20 waterproof probe 1m</td><td class="num">1</td><td>Catches a stalled blower before the KSD301 does</td></tr>
 <tr><td>Calibration weight 500 g</td><td>1</td><td>calibration weight 500g</td><td class="num">5</td><td>For the two-point scale calibration</td></tr>
 </tbody></table></div>
-<h3>Filament feeder (≈ US$4)</h3>
+<h3>Filament feeder (≈ US$10)</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
 <tr><td>Stepper driver: TMC2209 module (StepStick) with heatsink</td><td>1 (buy 2)</td><td>TMC2209 stepper driver UART</td><td class="num">2</td><td>Feels the stall (StallGuard) when the filament reaches the printer; quiet; set over UART</td></tr>
 <tr><td>Inlet switch: Ender 3 filament runout sensor</td><td>1</td><td>Ender 3 filament runout sensor module</td><td class="num">2.5</td><td>A ready housing with a switch and filament holes: sees new filament pushed in and starts the load</td></tr>
 <tr><td>Extruder: Ender 3 (MK8) Bowden extruder</td><td>1 (you have one)</td><td>Ender 3 extruder aluminium</td><td class="num">0</td><td>Grips the filament; its MK8 gear needs a plain 5 mm shaft</td></tr>
-<tr><td>Motor: K1C extruder stepper</td><td>1 (you have one)</td><td></td><td class="num">0</td><td>Must take the Ender extruder: NEMA17 face (31 mm holes) and a 5 mm shaft; read its rated current off the label</td></tr>
+<tr><td>Motor: NEMA17 23 mm pancake, 1.0 A (17HS4023)</td><td>1</td><td>Usongshine Nema17 17HS4023 1.0A</td><td class="num">6</td><td>Bolts straight onto the Ender 3 extruder (5 mm shaft for the MK8 gear). 13 N.cm pushes filament easily and stalls cleanly instead of grinding. Pick the 1.0 A variant</td></tr>
 </tbody></table></div>
 <h3>Heating and air (≈ US$20)</h3>
 <div class="table-wrap"><table>

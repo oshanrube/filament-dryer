@@ -64,7 +64,7 @@ constexpr int TP_SDA = 15, TP_SCL = 16, TP_INT = 17, TP_RST = 18;   // touch on 
 constexpr int HX2_SCK = 38;   // right load cell
 constexpr int HX2_DT = 39;
 constexpr int TFT_BL = 47;    // backlight, PWM
-// filament feeder: stepper on an Ender 3 extruder, TMC2209 (UART on 43/44: free, serial runs over USB)
+// filament feeder: 23 mm NEMA17 (17HS4023, 1.0 A) on an Ender 3 extruder, TMC2209 (UART on 43/44: free, serial runs over USB)
 constexpr int FEED_STEP = 40, FEED_DIR = 41, FEED_EN = 42;
 constexpr int FEED_DIAG = 21;  // TMC2209 DIAG: high on a stall
 constexpr int FEED_TX = 43;    // to PDN_UART through 1 k
