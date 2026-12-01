@@ -7,7 +7,7 @@ PlatformIO + Arduino firmware for the ESP32-C3, set up like the gate controller.
 
 The 2-roll feeder board (MCP23017, feeder drivers) is not covered yet.
 
-**Status:** both build, and the control logic passes its 23 host tests. It has **not run on real hardware yet**: check the bench steps below before trusting it with a heater.
+**Status:** both build, and the control logic passes its 31 host tests. It has **not run on real hardware yet**: check the bench steps below before trusting it with a heater.
 
 ## Files
 
@@ -128,6 +128,10 @@ Build `dryer-1roll-v2` (`-D DRYER_BOARD_V2=1`) for an **ESP32-S3-DevKitC-1 N16R8
   | GPIO10–14 | Screen SPI: CS, MOSI, SCK, DC, RST |
   | GPIO47 | Backlight |
   | GPIO15–18 | Touch I2C SDA, SCL, INT, RST |
+  | GPIO40 / 41 / 42 | Feeder TMC2209: STEP, DIR, EN |
+  | GPIO21 | Feeder TMC2209: DIAG |
+  | GPIO44 / 43 | Feeder TMC2209: UART RX, TX (one-wire PDN_UART, TX through 1 k) |
+  | GPIO48 | Feeder inlet switch |
 
   No SFS, exhaust fan, button or OLED.
 - **Touch screen:** 2.8" ILI9341 + FT6336 capacitive touch, through LovyanGFX 1.1.16 and LVGL 8.3.11 (no `lv_conf.h`: options are build flags, including `LV_SPRINTF_USE_FLOAT=1`, without which every temperature would print blank).
@@ -141,7 +145,14 @@ Build `dryer-1roll-v2` (`-D DRYER_BOARD_V2=1`) for an **ESP32-S3-DevKitC-1 N16R8
   - **Temperature drift:** `POST /api/scale/learn {"start":true}` with a reel left on, then run one Dry cycle. It logs both cells against the chamber temperature once a minute, fits a line per cell (`DriftFit`, at least 15 °C of range), and subtracts it from then on. It stops by itself when the cycle ends, after 8 h, or on `{"start":false}`.
   - `/api/state` adds `scale.cells` (left/right grams), `scale.calibrated`, `scale.cal_status`, `scale.drift` and `touch_flip`; the `filament` object and `exhaust` aren't sent.
 - **65 °C cap** on every setpoint (`Controller::setMaxC`): the load cells sit in the chamber.
-- **Settings** live in flash under the same `dryer` namespace (keys `o1 o2 k1 k2 d1 d2 refc empty tflip`).
+- **Filament feeder:** a stepper on an Ender 3 extruder, driven by a TMC2209 (TMCStepper 0.7.3 over UART, FastAccelStepper 0.30.15 for the pulses).
+  - **Logic:** `Feeder` in `DryerCore` decides, with 8 host tests; `main.cpp` moves the motor.
+  - **Load:** runs until the driver's DIAG reports a stall: StallGuard4 in StealthChop, `SGTHRS`. Stalls in the first 40 mm are ignored. It also stops at `feeder_max_mm`, or when the inlet switch empties. New filament held in the inlet for 0.8 s starts a load.
+  - **Unload:** pulls back the loaded length plus 60 mm (1.5 m plus 60 mm if unknown).
+  - **Learn (`calibrate`):** pushes 150 mm out and back, averages `SG_RESULT` while running free, and sets `SGTHRS` = mean / 5, so it stalls when the reading falls to 40 % of free running.
+  - **Motor off between moves:** the driver is disabled, so the printer can pull filament through.
+  - **API:** `POST /api/feeder {"action":"load"|"unload"|"stop"|"calibrate"}`. Settings `feeder_speed` (40 mm/s), `feeder_current` (400 mA), `feeder_steps_per_mm` (93), `feeder_max_mm` (1500), `feeder_sgthrs` (0 = not learnt), `feeder_invert`, `feeder_auto_load`. State under `feeder` in `/api/state`.
+- **Settings** live in flash under the same `dryer` namespace (keys `o1 o2 k1 k2 d1 d2 refc empty tflip fd_spd fd_ma fd_spm fd_max fd_sg fd_inv fd_auto fd_tube`).
 
 ## Bench checks before the first real heat
 

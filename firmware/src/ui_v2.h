@@ -8,6 +8,7 @@
 //   material  pick a material for Dry or Print
 //   settings  dryer name / address / version, touch flip, forget Wi-Fi, and the way to the scale
 //   scale     tare, two-point calibration, empty reel weight, temperature-drift learning
+//   feeder    load / unload / stop the filament feeder, its stall sensitivity and learning
 //
 // UI_SIM builds the screens on a PC (no LovyanGFX, no ESP-IDF) to check the layout: see
 // tools/ui_sim/run.sh.
@@ -143,7 +144,7 @@ static lv_obj_t* page(const char* title, lv_obj_t** body, lv_obj_t** backTo) {
 }
 
 // ------------------------------------------------------------------------------------------------ screens
-static lv_obj_t *scrHome, *scrMaterial, *scrSettings, *scrScale;
+static lv_obj_t *scrHome, *scrMaterial, *scrSettings, *scrScale, *scrFeeder;
 // home
 static lv_obj_t *lblMode, *lblNet, *lblTemp, *lblRh, *lblReel, *lblInfo, *banner, *lblBanner;
 static lv_obj_t* modeBtns[4];   // Dry, Keep dry, Print, Off
@@ -157,6 +158,9 @@ static lv_obj_t *lblAbout, *lblFlip;
 static lv_obj_t *lblCells, *lblCal, *lblWeight, *lblEmpty, *lblDrift, *btnLearnLbl;
 static int calWeight = 500, emptyReel = -1;
 static bool learningShown = false;
+// feeder
+static lv_obj_t *lblFeed, *lblFeedSub, *lblFeedSg, *lblFeedNote;
+static int feedSgShown = 0;
 
 static void go(lv_obj_t* scr) { lv_scr_load_anim(scr, LV_SCR_LOAD_ANIM_NONE, 0, 0, false); }
 
@@ -267,6 +271,18 @@ static void onLearn(lv_event_t*) {
   send(CmdType::LearnDrift, 0, learningShown ? 0.0f : 1.0f);
 }
 
+static void onFeedAct(lv_event_t* e) { click(); send(CmdType::FeederAction, (int)(intptr_t)lv_event_get_user_data(e)); }
+static void onFeedSgStep(lv_event_t* e) {
+  click();
+  int v = feedSgShown + (int)(intptr_t)lv_event_get_user_data(e);
+  if (v < 0) v = 0;
+  if (v > 255) v = 255;
+  feedSgShown = v;
+  lv_label_set_text_fmt(lblFeedSg, v ? "%d" : "off", v);
+  send(CmdType::FeederConfig, (int)FeedKey::Sgthrs, (float)v);
+}
+static void onFeeder(lv_event_t*) { click(); go(scrFeeder); }
+
 static void buildHome() {
   scrHome = lv_obj_create(nullptr);
   lblMode = label(scrHome, &lv_font_montserrat_20, "");
@@ -340,6 +356,7 @@ static void buildSettings() {
   lv_obj_t* body;
   scrSettings = page("Settings", &body, &scrHome);
   button(body, "Scale and calibration " LV_SYMBOL_RIGHT, onScale, nullptr, LV_PCT(100), 44);
+  button(body, "Filament feeder " LV_SYMBOL_RIGHT, onFeeder, nullptr, LV_PCT(100), 44);
   lblAbout = label(body, &lv_font_montserrat_14, "");
   lv_obj_t* r = row(body);
   button(r, "Flip touch", onFlip, nullptr, 120, 40);
@@ -376,6 +393,44 @@ static void buildScale() {
   lblDrift = label(body, &lv_font_montserrat_14, "");
   lv_obj_t* lb = button(body, "", onLearn, nullptr, LV_PCT(100), 40);
   btnLearnLbl = lv_obj_get_child(lb, 0);
+}
+
+static void buildFeeder() {
+  lv_obj_t* body;
+  scrFeeder = page("Feeder", &body, &scrSettings);
+  lblFeed = label(body, &lv_font_montserrat_20, "");
+  lblFeedSub = label(body, &lv_font_montserrat_14, "");
+  lv_obj_t* r1 = row(body);
+  button(r1, LV_SYMBOL_DOWNLOAD " Load", onFeedAct, (void*)(intptr_t)FeedAct::Load, 96, 44);
+  button(r1, LV_SYMBOL_UPLOAD " Unload", onFeedAct, (void*)(intptr_t)FeedAct::Unload, 104, 44);
+  button(r1, LV_SYMBOL_STOP " Stop", onFeedAct, (void*)(intptr_t)FeedAct::Stop, 84, 44);
+  lv_obj_t* r2 = row(body);
+  label(r2, &lv_font_montserrat_14, "Stall");
+  button(r2, LV_SYMBOL_MINUS, onFeedSgStep, (void*)(intptr_t)-5, 40, 40);
+  lblFeedSg = label(r2, &lv_font_montserrat_20, "off");
+  button(r2, LV_SYMBOL_PLUS, onFeedSgStep, (void*)(intptr_t)5, 40, 40);
+  button(r2, "Learn", onFeedAct, (void*)(intptr_t)FeedAct::Calibrate, 70, 40);
+  lblFeedNote = label(body, &lv_font_montserrat_14, "");
+  lv_obj_set_width(lblFeedNote, W - 16);
+  lv_label_set_long_mode(lblFeedNote, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_color(lblFeedNote, lv_palette_main(LV_PALETTE_AMBER), 0);
+  lv_obj_t* help = label(body, &lv_font_montserrat_14,
+                         "Push the new filament into the feeder: it loads by itself and stops when it "
+                         "feels the printer's extruder. Learn: with filament in the gears and the tube "
+                         "free at the printer end.");
+  lv_obj_set_width(help, W - 16);
+  lv_label_set_long_mode(help, LV_LABEL_LONG_WRAP);
+}
+
+static const char* feedResultText(FeedResult r) {
+  switch (r) {
+    case FeedResult::Loaded: return "stopped at the printer";
+    case FeedResult::LoadLimit: return "fed the maximum without feeling the printer: check the tip got there";
+    case FeedResult::Unloaded: return "pulled back out of the gears";
+    case FeedResult::Stopped: return "stopped";
+    case FeedResult::NoFilament: return "no filament in the feeder";
+    default: return "";
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ refresh
@@ -430,8 +485,11 @@ static void refresh(lv_timer_t*) {
   else lv_label_set_text_fmt(lblReel, "Reel %.0f g \xE2\x80\xA2 %.0f m", s.gramsLeft, s.metresLeft);
   char outlet[24] = "no outlet probe";
   if (s.outletOk) snprintf(outlet, sizeof outlet, "outlet %.0f\xC2\xB0" "C", s.outletC);
-  lv_label_set_text_fmt(lblInfo, "Heater %d%% \xE2\x80\xA2 blower %s \xE2\x80\xA2 %s%s", (int)(s.duty * 100 + 0.5f),
-                        s.blower ? "on" : "off", outlet, s.learning ? " \xE2\x80\xA2 learning drift" : "");
+  if (s.feedState == FeedState::Loading || s.feedState == FeedState::Unloading)
+    lv_label_set_text_fmt(lblInfo, "Feeder: %s %.0f mm", s.feedState == FeedState::Loading ? "loading" : "unloading", s.feedProgress);
+  else
+    lv_label_set_text_fmt(lblInfo, "Heater %d%% \xE2\x80\xA2 blower %s \xE2\x80\xA2 %s%s", (int)(s.duty * 100 + 0.5f),
+                          s.blower ? "on" : "off", outlet, s.learning ? " \xE2\x80\xA2 learning drift" : "");
   if (s.fault != Fault::None) {
     lv_label_set_text(lblBanner, faultText(s.fault));
     lv_obj_clear_flag(banner, LV_OBJ_FLAG_HIDDEN);
@@ -465,6 +523,27 @@ static void refresh(lv_timer_t*) {
   else
     lv_label_set_text(lblDrift, "Drift: not learned (leave a reel on, run one Dry)");
   lv_label_set_text(btnLearnLbl, s.learning ? "Stop learning drift" : "Start learning drift");
+
+  // feeder
+  switch (s.feedState) {
+    case FeedState::Loading: lv_label_set_text_fmt(lblFeed, "Loading %.0f mm", s.feedProgress); break;
+    case FeedState::Unloading: lv_label_set_text_fmt(lblFeed, "Unloading %.0f mm", s.feedProgress); break;
+    case FeedState::Calibrating: lv_label_set_text(lblFeed, "Learning the stall"); break;
+    default:
+      if (s.feedInTube > 0) lv_label_set_text_fmt(lblFeed, "Loaded: %.0f mm in the tube", s.feedInTube);
+      else lv_label_set_text(lblFeed, s.feedInTube == 0 ? "Unloaded" : "Ready");
+  }
+  char load[24] = "";
+  if (s.feedMoving) snprintf(load, sizeof load, " \xE2\x80\xA2 load %u", (unsigned)s.feedSg);
+  const char* res = s.feedState == FeedState::Idle ? feedResultText(s.feedResult) : "";
+  lv_label_set_text_fmt(lblFeedSub, "Inlet: %s%s%s%s", s.feedFilament ? "filament in" : "empty", load, *res ? "\n" : "", res);
+  if (feedSgShown != s.feedSgthrs) {
+    feedSgShown = s.feedSgthrs;
+    lv_label_set_text_fmt(lblFeedSg, feedSgShown ? "%d" : "off", feedSgShown);
+  }
+  lv_label_set_text(lblFeedNote, !s.feedDriverOk ? "TMC2209 not answering: check its UART wires"
+                                   : s.feedSgthrs == 0 ? "Stall not learnt: loads stop at the maximum length only. Press Learn."
+                                   : s.feedNote);
 }
 
 // ------------------------------------------------------------------------------------------------ LVGL glue
@@ -531,6 +610,7 @@ static void uiTask(void*) {
   buildMaterial();
   buildSettings();
   buildScale();
+  buildFeeder();
   lv_scr_load(scrHome);
   lv_timer_create(refresh, 500, nullptr);
   refresh(nullptr);

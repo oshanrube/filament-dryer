@@ -291,4 +291,129 @@ bool DriftFit::solve(float* perCL, float* perCR) const {
   return true;
 }
 
+const char* feedStateName(FeedState s) {
+  switch (s) {
+    case FeedState::Idle: return "idle";
+    case FeedState::Loading: return "loading";
+    case FeedState::Unloading: return "unloading";
+    case FeedState::Calibrating: return "calibrating";
+  }
+  return "?";
+}
+
+const char* feedResultName(FeedResult r) {
+  switch (r) {
+    case FeedResult::None: return "none";
+    case FeedResult::Loaded: return "loaded";
+    case FeedResult::LoadLimit: return "load_limit";
+    case FeedResult::Unloaded: return "unloaded";
+    case FeedResult::Stopped: return "stopped";
+    case FeedResult::NoFilament: return "no_filament";
+    case FeedResult::Calibrated: return "calibrated";
+    case FeedResult::CalibrateFailed: return "calibrate_failed";
+  }
+  return "?";
+}
+
+float Feeder::progressMm(float posMm) const {
+  float d = posMm - startPos_;
+  return d < 0 ? -d : d;
+}
+
+bool Feeder::calibrationSampling(float posMm) const {
+  if (state_ != FeedState::Calibrating || calReturning_) return false;
+  float d = posMm - startPos_;
+  return d > s_.ignoreStallMm && d < s_.calibrateMm - 10;
+}
+
+Feeder::Move Feeder::update(uint32_t now, float pos, bool stall, bool filament, bool moving) {
+  Move m;
+  // the inlet switch: filament newly put in arms an automatic load once it has stayed a moment
+  if (filament && !lastFilament_) { filamentSinceMs_ = now; autoArmed_ = true; }
+  if (!filament) autoArmed_ = false;
+  lastFilament_ = filament;
+
+  Want w = want_;
+  want_ = Want::None;
+
+  if (w == Want::Stop && state_ != FeedState::Idle) {
+    if (state_ == FeedState::Loading) inTube_ = pos - startPos_;
+    else if (state_ == FeedState::Unloading) inTube_ = -1;   // partly pulled back: unknown
+    state_ = FeedState::Idle;
+    result_ = FeedResult::Stopped;
+    m.type = Move::Stop;
+    return m;
+  }
+
+  switch (state_) {
+    case FeedState::Idle: {
+      bool autoGo = s_.autoLoad && autoArmed_ && now - filamentSinceMs_ >= s_.autoLoadDelayMs && inTube_ <= 0;
+      if (w != Want::None || autoGo) autoArmed_ = false;   // any job cancels a pending automatic load:
+                                                          // only filament newly put in starts one
+      if (w == Want::Load || autoGo) {
+        if (!filament) { result_ = FeedResult::NoFilament; break; }
+        state_ = FeedState::Loading;
+        startPos_ = pos;
+        result_ = FeedResult::None;
+        m.type = Move::Run;
+        m.mm = s_.maxLoadMm;
+      } else if (w == Want::Unload) {
+        state_ = FeedState::Unloading;
+        startPos_ = pos;
+        result_ = FeedResult::None;
+        m.type = Move::Run;
+        m.mm = -((inTube_ > 0 ? inTube_ : s_.unknownUnloadMm) + s_.unloadMarginMm);
+      } else if (w == Want::Calibrate) {
+        if (!filament) { result_ = FeedResult::NoFilament; break; }
+        state_ = FeedState::Calibrating;
+        calReturning_ = false;
+        startPos_ = pos;
+        result_ = FeedResult::None;
+        m.type = Move::Run;
+        m.mm = s_.calibrateMm;
+      }
+      break;
+    }
+    case FeedState::Loading: {
+      float fed = pos - startPos_;
+      if (stall && fed > s_.ignoreStallMm) {
+        inTube_ = fed;
+        state_ = FeedState::Idle;
+        result_ = FeedResult::Loaded;
+        m.type = Move::Stop;
+      } else if (!filament && fed > s_.ignoreStallMm) {   // the end of the reel went through
+        inTube_ = fed;
+        state_ = FeedState::Idle;
+        result_ = FeedResult::NoFilament;
+        m.type = Move::Stop;
+      } else if (!moving) {                                // the whole maximum length, no stall
+        inTube_ = fed;
+        state_ = FeedState::Idle;
+        result_ = FeedResult::LoadLimit;
+      }
+      break;
+    }
+    case FeedState::Unloading:
+      if (!moving) {
+        inTube_ = 0;
+        state_ = FeedState::Idle;
+        result_ = FeedResult::Unloaded;
+      }
+      break;
+    case FeedState::Calibrating:
+      if (!moving) {
+        if (!calReturning_) {           // out and back again, so the filament ends where it started
+          calReturning_ = true;
+          m.type = Move::Run;
+          m.mm = -s_.calibrateMm;
+        } else {
+          state_ = FeedState::Idle;
+          result_ = FeedResult::Calibrated;   // main.cpp turns it into CalibrateFailed if it learnt nothing
+        }
+      }
+      break;
+  }
+  return m;
+}
+
 }  // namespace dryer

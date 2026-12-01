@@ -27,7 +27,9 @@ static uint32_t simMillis = 1000;
 static uint32_t millis() { return simMillis; }
 static void ledcWrite(int, int) {}
 enum class CmdType : uint8_t { SetMode, SetMaterial, ClearFault, Tare, Calibrate, SetEmptyReel, SetMmPerPulse, SetRunoutInvert, ResetMotion,
-                              CalPoint, LearnDrift, SetTouchFlip, Beep };
+                              CalPoint, LearnDrift, SetTouchFlip, Beep, FeederAction, FeederConfig };
+enum class FeedAct : int { Load = 0, Unload = 1, Stop = 2, Calibrate = 3 };
+enum class FeedKey : int { Speed = 0, Current = 1, StepsPerMm = 2, MaxMm = 3, Sgthrs = 4, Invert = 5, AutoLoad = 6 };
 enum class CalStep : int { Left = 0, Right = 1, Centre = 2 };
 struct Cmd { CmdType type; Mode mode; int material; float value; };
 static bool sendCmd(const Cmd&) { return true; }
@@ -46,6 +48,11 @@ struct Snapshot {
   float cellG[2] = {0, 0}; bool scaleCalibrated = false; float refC = 25; float driftGPerC[2] = {0, 0};
   bool driftLearned = false, learning = false; uint32_t learnSamples = 0; float learnSpanC = 0;
   const char* calStatus = "";
+  FeedState feedState = FeedState::Idle; FeedResult feedResult = FeedResult::None;
+  float feedInTube = -1, feedProgress = 0; bool feedFilament = false, feedMoving = false, feedDriverOk = false;
+  uint16_t feedSg = 0; uint8_t feedSgthrs = 0; float feedSpeed = 40, feedStepsPerMm = 93; uint16_t feedMa = 400;
+  bool feedInvert = false, feedAutoLoad = true; float feedMaxMm = 1500;
+  const char* feedNote = "";
 };
 static Snapshot g_sim;
 static Snapshot snapshot() { return g_sim; }
@@ -89,7 +96,7 @@ int main() {
   disp.hor_res = ui::W; disp.ver_res = ui::H; disp.flush_cb = simFlush; disp.draw_buf = &buf;
   lv_disp_t* d = lv_disp_drv_register(&disp);
   lv_disp_set_theme(d, lv_theme_default_init(d, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_ORANGE), true, &lv_font_montserrat_14));
-  ui::buildHome(); ui::buildMaterial(); ui::buildSettings(); ui::buildScale();
+  ui::buildHome(); ui::buildMaterial(); ui::buildSettings(); ui::buildScale(); ui::buildFeeder();
 
   // drying ABS, calibrated scale
   Snapshot& s = g_sim;
@@ -108,6 +115,14 @@ int main() {
   ui::onTare(nullptr);
   show(ui::scrScale, "6-tare-confirm");
   lv_obj_del(lv_obj_get_child(lv_layer_top(), 0));   // dismiss the confirm box
+  // the feeder: loading, then loaded
+  s.feedDriverOk = true; s.feedSgthrs = 48; s.feedFilament = true; s.feedState = FeedState::Loading; s.feedProgress = 345;
+  s.feedMoving = true; s.feedSg = 236; s.feedNote = "stall sensitivity learnt";
+  show(ui::scrHome, "8-home-loading");
+  show(ui::scrFeeder, "9-feeder-loading");
+  s.feedState = FeedState::Idle; s.feedMoving = false; s.feedResult = FeedResult::Loaded; s.feedInTube = 812;
+  show(ui::scrFeeder, "9b-feeder-loaded");
+  s.feedState = FeedState::Idle; s.feedResult = FeedResult::None; s.feedInTube = -1;
   // a fault, no Wi-Fi, scale not calibrated
   s.fault = Fault::OutletOverTemp; s.mode = Mode::Off; s.duty = 0; s.scaleCalibrated = false; WiFi.st = 0;
   show(ui::scrHome, "7-home-fault");

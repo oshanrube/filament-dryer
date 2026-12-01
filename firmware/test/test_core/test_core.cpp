@@ -299,6 +299,121 @@ void test_drift_fit_needs_a_real_heat_cycle() {
   TEST_ASSERT_FALSE(few.solve(&a, &b));
 }
 
+// ---- 1-roll v2: filament feeder
+struct FeedSim {   // a motor that does what it's told, 10 mm per update
+  Feeder f;
+  float pos = 0, target = 0;
+  bool moving = false;
+  uint32_t t = 0;
+  Feeder::Move step(bool stall, bool filament) {
+    if (moving) {
+      float d = target - pos;
+      if (d > 10) pos += 10; else if (d < -10) pos -= 10; else { pos = target; moving = false; }
+    }
+    t += 20;
+    Feeder::Move m = f.update(t, pos, stall, filament, moving);
+    if (m.type == Feeder::Move::Run) { target = pos + m.mm; moving = true; }
+    if (m.type == Feeder::Move::Stop) { target = pos; moving = false; }
+    return m;
+  }
+};
+
+void test_feeder_loads_until_stall() {
+  FeedSim s;
+  s.f.load();
+  s.step(false, true);
+  TEST_ASSERT_EQUAL(FeedState::Loading, s.f.state());
+  for (int i = 0; i < 80; i++) s.step(i < 3, true);    // an early stall (speeding up) is ignored
+  TEST_ASSERT_EQUAL(FeedState::Loading, s.f.state());
+  s.step(true, true);                                    // the tip hits the printer
+  TEST_ASSERT_EQUAL(FeedState::Idle, s.f.state());
+  TEST_ASSERT_EQUAL(FeedResult::Loaded, s.f.result());
+  TEST_ASSERT_FLOAT_WITHIN(15, 810, s.f.inTubeMm());
+  TEST_ASSERT_FALSE(s.moving);
+}
+
+void test_feeder_stops_at_max_length_without_stall() {
+  FeedSim s;
+  s.f.settings().maxLoadMm = 300;
+  s.f.load();
+  for (int i = 0; i < 60; i++) s.step(false, true);
+  TEST_ASSERT_EQUAL(FeedResult::LoadLimit, s.f.result());
+  TEST_ASSERT_FLOAT_WITHIN(1, 300, s.f.inTubeMm());
+}
+
+void test_feeder_unloads_what_it_loaded_plus_margin() {
+  FeedSim s;
+  s.f.load();
+  for (int i = 0; i < 50; i++) s.step(false, true);
+  s.step(true, true);                                    // loaded about 500 mm
+  float loaded = s.f.inTubeMm();
+  float before = s.pos;
+  s.f.unload();
+  for (int i = 0; i < 200 && (s.f.state() != FeedState::Idle || i == 0); i++) s.step(false, true);
+  TEST_ASSERT_EQUAL(FeedResult::Unloaded, s.f.result());
+  TEST_ASSERT_FLOAT_WITHIN(1, loaded + 60, before - s.pos);
+  TEST_ASSERT_EQUAL_FLOAT(0, s.f.inTubeMm());
+}
+
+void test_feeder_auto_loads_when_filament_put_in() {
+  FeedSim s;
+  for (int i = 0; i < 10; i++) s.step(false, false);
+  s.step(false, true);                                   // filament pushed into the inlet
+  TEST_ASSERT_EQUAL(FeedState::Idle, s.f.state());      // not yet: waits 800 ms
+  for (int i = 0; i < 45; i++) s.step(false, true);
+  TEST_ASSERT_EQUAL(FeedState::Loading, s.f.state());
+  // already loaded: re-inserting doesn't load again
+  FeedSim t;
+  t.f.setInTubeMm(900);
+  t.step(false, false);
+  for (int i = 0; i < 60; i++) t.step(false, true);
+  TEST_ASSERT_EQUAL(FeedState::Idle, t.f.state());
+}
+
+void test_feeder_needs_filament_and_stops_on_request() {
+  FeedSim s;
+  s.f.load();
+  s.step(false, false);
+  TEST_ASSERT_EQUAL(FeedResult::NoFilament, s.f.result());
+  TEST_ASSERT_EQUAL(FeedState::Idle, s.f.state());
+  s.f.load();
+  for (int i = 0; i < 20; i++) s.step(false, true);
+  s.f.stop();
+  s.step(false, true);
+  TEST_ASSERT_EQUAL(FeedResult::Stopped, s.f.result());
+  TEST_ASSERT_FALSE(s.moving);
+  TEST_ASSERT_FLOAT_WITHIN(15, 200, s.f.inTubeMm());   // a stopped load still counts what went in
+}
+
+void test_feeder_reel_runs_out_while_loading() {
+  FeedSim s;
+  s.f.load();
+  for (int i = 0; i < 30; i++) s.step(false, true);
+  s.step(false, false);
+  TEST_ASSERT_EQUAL(FeedResult::NoFilament, s.f.result());
+  TEST_ASSERT_FALSE(s.moving);
+}
+
+void test_feeder_unknown_tube_unloads_the_long_way() {
+  FeedSim s;   // inTube unknown (-1): pulls back the configured long length
+  s.f.unload();
+  s.step(false, true);
+  TEST_ASSERT_FLOAT_WITHIN(1, 1560, s.pos - s.target);   // 1500 + 60 margin, backwards
+}
+
+void test_feeder_calibration_runs_out_and_back() {
+  FeedSim s;
+  float start = s.pos;
+  s.f.calibrate();
+  bool sampled = false;
+  for (int i = 0; i < 60; i++) { s.step(false, true); sampled |= s.f.calibrationSampling(s.pos); }
+  TEST_ASSERT_TRUE(sampled);
+  TEST_ASSERT_EQUAL(FeedResult::Calibrated, s.f.result());
+  TEST_ASSERT_FLOAT_WITHIN(1, start, s.pos);
+  for (int i = 0; i < 60; i++) s.step(false, true);      // filament still in the inlet: no surprise load
+  TEST_ASSERT_EQUAL(FeedState::Idle, s.f.state());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_materials_and_modes);
@@ -324,5 +439,13 @@ int main(int, char**) {
   RUN_TEST(test_centre_calibration);
   RUN_TEST(test_drift_fit_and_compensation);
   RUN_TEST(test_drift_fit_needs_a_real_heat_cycle);
+  RUN_TEST(test_feeder_loads_until_stall);
+  RUN_TEST(test_feeder_stops_at_max_length_without_stall);
+  RUN_TEST(test_feeder_unloads_what_it_loaded_plus_margin);
+  RUN_TEST(test_feeder_auto_loads_when_filament_put_in);
+  RUN_TEST(test_feeder_needs_filament_and_stops_on_request);
+  RUN_TEST(test_feeder_reel_runs_out_while_loading);
+  RUN_TEST(test_feeder_unknown_tube_unloads_the_long_way);
+  RUN_TEST(test_feeder_calibration_runs_out_and_back);
   return UNITY_END();
 }

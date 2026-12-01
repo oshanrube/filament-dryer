@@ -10,8 +10,8 @@ Switching (through-hole),Gate optocoupler OK1: PC817 DIP-4,1 (pack),PC817 DIP-4,
 Switching (through-hole),Blower MOSFET Q2: IRLZ44N TO-220,1 (pack of 10),IRLZ44N TO-220,2,Logic-level: fully on from 3.3 V
 Switching (through-hole),Buzzer transistor Q3: 2N2222A TO-92,1 (pack),2N2222A TO-92,0.5,
 Switching (through-hole),Flyback diode D1: 1N5819,1 (pack),1N5819 DO-41,0.5,Across the blower
-Board and passives,"Resistors, 1/4 W (100 R, 470 R, 1 k, 4.7 k, 10 k)",1 kit,1/4W metal film resistor kit,2.5,"R1 470 R, R2 1 k, R3 10 k, R4 100 R, R5 10 k, R6 1 k, R7-R9 4.7 k"
-Board and passives,"Capacitors: 100 uF 25 V electrolytic, 100 nF ceramic",1 kit each,electrolytic capacitor kit + 100nF ceramic capacitor,2,"C1 100 uF + C2 100 nF on 12 V in, C3 100 nF on 3V3"
+Board and passives,"Resistors, 1/4 W (100 R, 470 R, 1 k, 4.7 k, 10 k)",1 kit,1/4W metal film resistor kit,2.5,"R1 470 R, R2 1 k, R3 10 k, R4 100 R, R5 10 k, R6 1 k, R7-R9 4.7 k, R11 1 k, R12 10 k"
+Board and passives,"Capacitors: 100 uF 25 V electrolytic, 100 nF ceramic",1 kit each,electrolytic capacitor kit + 100nF ceramic capacitor,2,"C1 100 uF + C2 100 nF on 12 V in, C3 100 nF on 3V3, C4 100 uF at the TMC2209"
 Board and passives,Board: double-sided prototype board 9 x 15 cm,1 (pack of 5),9x15cm double sided prototype PCB,3,FR4 copes with the warm bay; the DevKitC is about 70 mm long
 Board and passives,Female header strips 2.54 mm,1 pack,2.54mm female header 40 pin,1,"Sockets for the DevKitC, HX711s and MP1584"
 Board and passives,Screen wires: 20 cm female-female Dupont jumpers,1 pack of 40,dupont jumper wire female female 20cm,1,"14 wires from J9 to the screen; keep them under 20 cm"
@@ -21,6 +21,10 @@ Sensors,Load cells: 3 kg straight bar,2 (buy 3),3kg load cell straight bar,5,"On
 Sensors,Chamber probe: SHT40 in a sintered metal housing on a cable,1,SHT40 probe sintered stainless I2C,7,"Accurate at low RH, rated to 125 °C (an SHT31 probe also works)"
 Sensors,Heater-outlet probe: DS18B20 waterproof 1 m,1,DS18B20 waterproof probe 1m,1,Catches a stalled blower before the KSD301 does
 Sensors,Calibration weight 500 g,1,calibration weight 500g,5,For the two-point scale calibration
+Filament feeder,Stepper driver: TMC2209 module (StepStick) with heatsink,1 (buy 2),TMC2209 stepper driver UART,2,"Feels the stall (StallGuard) when the filament reaches the printer; quiet; set over UART"
+Filament feeder,Inlet switch: Ender 3 filament runout sensor,1,Ender 3 filament runout sensor module,2.5,"A ready housing with a switch and filament holes: sees new filament pushed in and starts the load"
+Filament feeder,Extruder: Ender 3 (MK8) Bowden extruder,1 (you have one),Ender 3 extruder aluminium,0,"Grips the filament; its MK8 gear needs a plain 5 mm shaft"
+Filament feeder,Motor: K1C extruder stepper,1 (you have one),,0,"Must take the Ender extruder: NEMA17 face (31 mm holes) and a 5 mm shaft; read its rated current off the label"
 Heating and air,PTC air heater 12 V 150 W,1 (buy 2),PTC heater 12V 150W insulated aluminium,10,"The same heater as the 1-roll and 2-roll boxes; the PID limits it"
 Heating and air,Blower: 5015 12 V dual ball bearing,1 (buy 2),5015 blower 12V dual ball bearing,7,Ball bearings outlast sleeve bearings in the heat
 Heating and air,KSD301 85 °C normally closed 16 A,2,KSD301 85 normally closed 16A,1.5,"Hardware cut-out, resets as it cools; 16 A for the 12.5 A heater"

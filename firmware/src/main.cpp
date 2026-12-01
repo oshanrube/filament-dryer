@@ -24,6 +24,9 @@
 #include <Preferences.h>
 #if !DRYER_BOARD_V2
 #include <U8g2lib.h>
+#else
+#include <FastAccelStepper.h>
+#include <TMCStepper.h>
 #endif
 #include <Update.h>
 #include <WebServer.h>
@@ -61,6 +64,12 @@ constexpr int TP_SDA = 15, TP_SCL = 16, TP_INT = 17, TP_RST = 18;   // touch on 
 constexpr int HX2_SCK = 38;   // right load cell
 constexpr int HX2_DT = 39;
 constexpr int TFT_BL = 47;    // backlight, PWM
+// filament feeder: stepper on an Ender 3 extruder, TMC2209 (UART on 43/44: free, serial runs over USB)
+constexpr int FEED_STEP = 40, FEED_DIR = 41, FEED_EN = 42;
+constexpr int FEED_DIAG = 21;  // TMC2209 DIAG: high on a stall
+constexpr int FEED_TX = 43;    // to PDN_UART through 1 k
+constexpr int FEED_RX = 44;    // straight to PDN_UART
+constexpr int FEED_SW = 48;    // inlet switch to GND (10 k pull-up): closed = filament in
 constexpr int BUTTON = -1, RUNOUT = -1, MOTION = -1, EXHAUST = -1;   // not fitted
 #else
 // Same on the 1-roll PCB and the perfboard (see 1-roll/page.html and 1-roll/perfboard/).
@@ -94,6 +103,12 @@ struct Snapshot {
   float cellG[2] = {0, 0}; bool scaleCalibrated = false; float refC = 25; float driftGPerC[2] = {0, 0};
   bool driftLearned = false, learning = false; uint32_t learnSamples = 0; float learnSpanC = 0;
   const char* calStatus = "";
+  // 1-roll v2: filament feeder
+  FeedState feedState = FeedState::Idle; FeedResult feedResult = FeedResult::None;
+  float feedInTube = -1, feedProgress = 0; bool feedFilament = false, feedMoving = false, feedDriverOk = false;
+  uint16_t feedSg = 0; uint8_t feedSgthrs = 0; float feedSpeed = 40, feedStepsPerMm = 93; uint16_t feedMa = 400;
+  bool feedInvert = false, feedAutoLoad = true; float feedMaxMm = 1500;
+  const char* feedNote = "";
 };
 static Snapshot g_snap;
 static portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -107,7 +122,9 @@ static Snapshot snapshot() {
 }
 
 enum class CmdType : uint8_t { SetMode, SetMaterial, ClearFault, Tare, Calibrate, SetEmptyReel, SetMmPerPulse, SetRunoutInvert, ResetMotion,
-                              CalPoint, LearnDrift, SetTouchFlip, Beep };
+                              CalPoint, LearnDrift, SetTouchFlip, Beep, FeederAction, FeederConfig };
+enum class FeedAct : int { Load = 0, Unload = 1, Stop = 2, Calibrate = 3 };
+enum class FeedKey : int { Speed = 0, Current = 1, StepsPerMm = 2, MaxMm = 3, Sgthrs = 4, Invert = 5, AutoLoad = 6 };
 enum class CalStep : int { Left = 0, Right = 1, Centre = 2 };
 struct Cmd { CmdType type; Mode mode; int material; float value; };
 static QueueHandle_t g_cmds;
@@ -290,6 +307,48 @@ static void controlTask(void*) {
   bool learning = false;
   uint32_t learnStartMs = 0, lastLearnSample = 0;
   float calNetL = 0, calNetR = 0, calGrams = 0;   // the first point of a two-point calibration
+  // ---- filament feeder
+  static TMC2209Stepper drv(&Serial1, 0.11f, 0);   // R_SENSE 0.11 ohm on the usual modules, address 0
+  static FastAccelStepperEngine engine;
+  static FastAccelStepper* feedMotor = nullptr;
+  Feeder feeder;
+  float fdSpeed = prefs.getFloat("fd_spd", 40), fdSpm = prefs.getFloat("fd_spm", 93);   // 93: Ender 3 MK8 gear, 1/16
+  uint16_t fdMa = prefs.getUShort("fd_ma", 400);
+  uint8_t fdSg = prefs.getUChar("fd_sg", 0);        // 0 = stall detection not learnt yet: length limit only
+  bool fdInvert = prefs.getBool("fd_inv", false);
+  feeder.settings().maxLoadMm = prefs.getFloat("fd_max", 1500);
+  feeder.settings().autoLoad = prefs.getBool("fd_auto", true);
+  feeder.setInTubeMm(prefs.getFloat("fd_tube", -1));
+  pinMode(pin::FEED_DIAG, INPUT);
+  pinMode(pin::FEED_SW, INPUT_PULLUP);
+  Serial1.begin(115200, SERIAL_8N1, pin::FEED_RX, pin::FEED_TX);
+  drv.begin();
+  bool drvOk = drv.test_connection() == 0;
+  auto applyDriver = [&]() {
+    drv.pdn_disable(true);          // PDN_UART is the UART, not power-down
+    drv.I_scale_analog(false);      // current from rms_current(), not the module's pot
+    drv.mstep_reg_select(true);
+    drv.toff(4);
+    drv.rms_current(fdMa);
+    drv.microsteps(16);
+    drv.en_spreadCycle(false);      // StealthChop: StallGuard4 only works here
+    drv.pwm_autoscale(true);
+    drv.TCOOLTHRS(0xFFFFF);         // StallGuard at every speed above standstill
+    drv.SGTHRS(fdSg);
+  };
+  if (drvOk) applyDriver();
+  engine.init();
+  feedMotor = engine.stepperConnectToPin(pin::FEED_STEP);
+  if (feedMotor) {
+    feedMotor->setDirectionPin(pin::FEED_DIR, !fdInvert);
+    feedMotor->setEnablePin(pin::FEED_EN);         // EN low = on; off between moves so the printer can pull freely
+    feedMotor->setAutoEnable(true);
+  }
+  const char* feedNote = drvOk ? "" : "TMC2209 not answering: check its UART wires";
+  bool wasCalibrating = false;
+  uint32_t sgSum = 0, sgCount = 0, lastSg = 0;
+  uint16_t sgNow = 0;
+  FeedState lastFeedState = FeedState::Idle;
   bool haveCalPoint = false;
   const char* calStatus = g_twin.calibrated() ? "" : "not calibrated";
   uint32_t hx2AtMs = 0;
@@ -392,6 +451,34 @@ static void controlTask(void*) {
           }
           break;
         case CmdType::SetTouchFlip: g_touchFlip = (uint8_t)(c.material & 3); prefs.putUChar("tflip", g_touchFlip); break;
+        case CmdType::FeederAction:
+          switch ((FeedAct)c.material) {
+            case FeedAct::Load: feeder.load(); break;
+            case FeedAct::Unload: feeder.unload(); break;
+            case FeedAct::Stop: feeder.stop(); break;
+            case FeedAct::Calibrate:
+              if (!drvOk) { feedNote = "can't learn the stall: TMC2209 not answering"; break; }
+              sgSum = sgCount = 0;
+              feedNote = "learning: pushing 150 mm out freely, then back";
+              feeder.calibrate();
+              break;
+          }
+          beeper.play({40}, now);
+          break;
+        case CmdType::FeederConfig:
+          switch ((FeedKey)c.material) {
+            case FeedKey::Speed: fdSpeed = c.value; prefs.putFloat("fd_spd", fdSpeed); break;
+            case FeedKey::Current: fdMa = (uint16_t)c.value; prefs.putUShort("fd_ma", fdMa); if (drvOk) drv.rms_current(fdMa); break;
+            case FeedKey::StepsPerMm: fdSpm = c.value; prefs.putFloat("fd_spm", fdSpm); break;
+            case FeedKey::MaxMm: feeder.settings().maxLoadMm = c.value; prefs.putFloat("fd_max", c.value); break;
+            case FeedKey::Sgthrs: fdSg = (uint8_t)c.value; prefs.putUChar("fd_sg", fdSg); if (drvOk) drv.SGTHRS(fdSg); break;
+            case FeedKey::Invert:
+              fdInvert = c.value != 0; prefs.putBool("fd_inv", fdInvert);
+              if (feedMotor) feedMotor->setDirectionPin(pin::FEED_DIR, !fdInvert);
+              break;
+            case FeedKey::AutoLoad: feeder.settings().autoLoad = c.value != 0; prefs.putBool("fd_auto", c.value != 0); break;
+          }
+          break;
         case CmdType::Beep: beeper.play({(uint16_t)(c.value > 0 ? c.value : 30)}, now); break;
         case CmdType::SetEmptyReel: g_twin.emptyReelG = c.value; saveTwin(); break;
         case CmdType::Calibrate: break;
@@ -401,7 +488,8 @@ static void controlTask(void*) {
           if (median.count() && g_cal.calibrate(median.value(), c.value)) { saveCal(); beeper.play({60, 80, 60}, now); }
           break;
         case CmdType::SetEmptyReel: g_cal.emptyReelG = c.value; saveCal(); break;
-        case CmdType::CalPoint: case CmdType::LearnDrift: case CmdType::SetTouchFlip: case CmdType::Beep: break;
+        case CmdType::CalPoint: case CmdType::LearnDrift: case CmdType::SetTouchFlip: case CmdType::Beep:
+        case CmdType::FeederAction: case CmdType::FeederConfig: break;
 #endif
         case CmdType::SetMmPerPulse: if (c.value > 0) { mmPerPulse = c.value; prefs.putFloat("mmpp", mmPerPulse); } break;
         case CmdType::SetRunoutInvert: runoutInvert = c.value != 0; prefs.putBool("runinv", runoutInvert); break;
@@ -456,6 +544,41 @@ static void controlTask(void*) {
     if (learning && (now - learnStartMs >= 8UL * 3600 * 1000 || (drift.spanC() >= 25 && ctl.mode() != Mode::Dry))) {
       Cmd stop{}; stop.type = CmdType::LearnDrift; stop.value = 0; sendCmd(stop);
     }
+
+    // ---- filament feeder: Feeder decides, this moves the motor
+    bool feedFil = digitalRead(pin::FEED_SW) == LOW;
+    bool feedRunning = feedMotor && feedMotor->isRunning();
+    float feedPos = feedMotor ? feedMotor->getCurrentPosition() / fdSpm : 0;
+    bool stall = drvOk && fdSg > 0 && digitalRead(pin::FEED_DIAG) == HIGH;
+    Feeder::Move mv = feeder.update(now, feedPos, stall, feedFil, feedRunning);
+    if (feedMotor && mv.type == Feeder::Move::Run) {
+      uint32_t hz = (uint32_t)(fdSpeed * fdSpm);
+      feedMotor->setSpeedInHz(hz);
+      feedMotor->setAcceleration(hz * 4);           // full speed in a quarter second
+      feedMotor->move((int32_t)lroundf(mv.mm * fdSpm));
+    } else if (feedMotor && mv.type == Feeder::Move::Stop) {
+      feedMotor->forceStop();
+    }
+    if (drvOk && feedRunning && now - lastSg >= 50) {   // the driver's load reading, for the screen and learning
+      lastSg = now;
+      sgNow = drv.SG_RESULT();
+      if (feeder.calibrationSampling(feedPos)) { sgSum += sgNow; sgCount++; }
+    }
+    if (feeder.calibrating()) wasCalibrating = true;
+    else if (wasCalibrating) {               // learnt: stall when the reading falls to 40 % of free running
+      wasCalibrating = false;
+      if (feeder.result() == FeedResult::Calibrated && sgCount >= 5 && sgSum / sgCount >= 20) {
+        uint32_t mean = sgSum / sgCount;
+        fdSg = (uint8_t)(mean / 5 > 255 ? 255 : (mean / 5 < 1 ? 1 : mean / 5));   // stall at SG <= 2 x SGTHRS
+        prefs.putUChar("fd_sg", fdSg);
+        drv.SGTHRS(fdSg);
+        feedNote = "stall sensitivity learnt";
+      } else {
+        feedNote = "learning failed: no load reading (filament in the gears? driver wired?)";
+      }
+    }
+    if (feeder.state() == FeedState::Idle && lastFeedState != FeedState::Idle) prefs.putFloat("fd_tube", feeder.inTubeMm());
+    lastFeedState = feeder.state();
 #endif
 
     // ---- control, twice a second
@@ -523,6 +646,11 @@ static void controlTask(void*) {
       s.driftLearned = g_twin.driftPerC[0] != 0 || g_twin.driftPerC[1] != 0;
       s.learning = learning; s.learnSamples = drift.count(); s.learnSpanC = drift.spanC();
       s.calStatus = calStatus;
+      s.feedState = feeder.state(); s.feedResult = feeder.result(); s.feedInTube = feeder.inTubeMm();
+      s.feedProgress = feeder.progressMm(feedPos); s.feedFilament = feedFil; s.feedMoving = feedRunning; s.feedDriverOk = drvOk;
+      s.feedSg = sgNow; s.feedSgthrs = fdSg; s.feedSpeed = fdSpeed; s.feedStepsPerMm = fdSpm; s.feedMa = fdMa;
+      s.feedInvert = fdInvert; s.feedAutoLoad = feeder.settings().autoLoad; s.feedMaxMm = feeder.settings().maxLoadMm;
+      s.feedNote = feedNote;
       bool runHigh = false;
       uint32_t pulses = 0;
 #else
@@ -600,6 +728,12 @@ static String stateJson() {
   d["board"] = "1roll-v2";
   d["max_c"] = 65;
   d["touch_flip"] = g_touchFlip;
+  JsonObject fd = d.createNestedObject("feeder");
+  fd["state"] = feedStateName(s.feedState); fd["result"] = feedResultName(s.feedResult);
+  fd["in_tube_mm"] = s.feedInTube; fd["progress_mm"] = s.feedProgress; fd["filament"] = s.feedFilament;
+  fd["moving"] = s.feedMoving; fd["driver_ok"] = s.feedDriverOk; fd["load"] = s.feedSg; fd["sgthrs"] = s.feedSgthrs;
+  fd["speed_mm_s"] = s.feedSpeed; fd["steps_per_mm"] = s.feedStepsPerMm; fd["current_ma"] = s.feedMa;
+  fd["invert"] = s.feedInvert; fd["auto_load"] = s.feedAutoLoad; fd["max_load_mm"] = s.feedMaxMm; fd["note"] = s.feedNote;
   sc["calibrated"] = s.scaleCalibrated;
   sc["cal_status"] = s.calStatus;
   JsonArray cells = sc.createNestedArray("cells");
@@ -656,6 +790,12 @@ static String handleCommand(const String& cmd, JsonVariantConst body) {
 #endif
   }
 #if DRYER_BOARD_V2
+  if (cmd == "feeder") {   // {"action":"load"|"unload"|"stop"|"calibrate"}
+    String a = body["action"] | "";
+    int act = a == "load" ? 0 : a == "unload" ? 1 : a == "stop" ? 2 : a == "calibrate" ? 3 : -1;
+    if (act < 0) return "action must be load, unload, stop or calibrate";
+    c.type = CmdType::FeederAction; c.material = act; sendCmd(c); return "";
+  }
   if (cmd == "learn_drift") {
     c.type = CmdType::LearnDrift; c.value = (body["start"] | false) ? 1 : 0; sendCmd(c); return "";
   }
@@ -665,6 +805,18 @@ static String handleCommand(const String& cmd, JsonVariantConst body) {
     if (body.containsKey("mm_per_pulse")) { c.type = CmdType::SetMmPerPulse; c.value = body["mm_per_pulse"] | 0.0f; sendCmd(c); }
     if (body.containsKey("runout_invert")) { c.type = CmdType::SetRunoutInvert; c.value = (body["runout_invert"] | false) ? 1 : 0; sendCmd(c); }
 #if DRYER_BOARD_V2
+    // feeder settings: feeder_speed (mm/s), feeder_current (mA), feeder_steps_per_mm, feeder_max_mm,
+    // feeder_sgthrs (stall threshold 0-255, 0 = off), feeder_invert, feeder_auto_load
+    static const struct { const char* key; FeedKey k; float lo, hi; } fk[] = {
+        {"feeder_speed", FeedKey::Speed, 5, 100}, {"feeder_current", FeedKey::Current, 100, 1500},
+        {"feeder_steps_per_mm", FeedKey::StepsPerMm, 10, 2000}, {"feeder_max_mm", FeedKey::MaxMm, 100, 5000},
+        {"feeder_sgthrs", FeedKey::Sgthrs, 0, 255}, {"feeder_invert", FeedKey::Invert, 0, 1}, {"feeder_auto_load", FeedKey::AutoLoad, 0, 1}};
+    for (auto& f : fk) {
+      if (!body.containsKey(f.key)) continue;
+      float v = body[f.key].is<bool>() ? (body[f.key].as<bool>() ? 1.0f : 0.0f) : (body[f.key] | -1.0f);
+      if (v < f.lo || v > f.hi) return String(f.key) + " out of range";
+      c.type = CmdType::FeederConfig; c.material = (int)f.k; c.value = v; sendCmd(c);
+    }
     if (body.containsKey("touch_flip")) {   // 0..3: bit 0 mirrors x, bit 1 mirrors y
       int f = body["touch_flip"] | -1;
       if (f < 0 || f > 3) return "touch_flip must be 0-3";
@@ -718,6 +870,7 @@ static void startServices() {
   g_http.on("/api/config", HTTP_POST, [] { restCommand("config"); });
   g_http.on("/api/motion/reset", HTTP_POST, [] { restCommand("reset_motion"); });
   g_http.on("/api/scale/learn", HTTP_POST, [] { restCommand("learn_drift"); });   // 1-roll v2: {"start":true|false}
+  g_http.on("/api/feeder", HTTP_POST, [] { restCommand("feeder"); });             // 1-roll v2: {"action":...}
   // firmware update: POST the app .bin (dryer-1roll.bin) as a file field
   g_http.on("/update", HTTP_GET, [] { g_http.send_P(200, "text/html", UPDATE_HTML); });
   g_http.on(

@@ -228,4 +228,70 @@ class DriftFit {
   float minC_ = 0, maxC_ = 0;
 };
 
+// ---- 1-roll v2: filament feeder (a stepper on an Ender 3 extruder, TMC2209 with StallGuard).
+// Load pushes the filament down the tube until the driver reports a stall: the tip has reached the
+// printer's extruder gears and can't go further. Unload pulls back what was loaded plus a margin, so
+// the tip leaves the feeder's gears. A switch at the feeder's inlet sees filament put in, which
+// starts a load by itself. This class only decides; main.cpp moves the motor.
+enum class FeedState : uint8_t { Idle, Loading, Unloading, Calibrating };
+enum class FeedResult : uint8_t {
+  None,
+  Loaded,         // stopped on a stall: the tip reached the printer
+  LoadLimit,      // fed the maximum length without a stall: check the tip reached the printer
+  Unloaded,
+  Stopped,        // stopped by hand
+  NoFilament,     // load asked with nothing in the feeder, or the filament ran out while loading
+  Calibrated,
+  CalibrateFailed,
+};
+const char* feedStateName(FeedState s);
+const char* feedResultName(FeedResult r);
+
+struct FeederSettings {
+  float maxLoadMm = 1500;       // tube length plus a margin: a load never feeds more than this
+  float ignoreStallMm = 40;     // stalls in the first 40 mm are speeding up / gripping, not the printer
+  float unloadMarginMm = 60;    // pulled back beyond what was loaded, so the tip leaves the gears
+  float unknownUnloadMm = 1500; // when nobody knows how much is in the tube (loaded by hand)
+  float calibrateMm = 150;      // free run used to learn the normal load
+  uint32_t autoLoadDelayMs = 800;   // filament held in the inlet this long starts a load
+  bool autoLoad = true;
+};
+
+class Feeder {
+ public:
+  struct Move {           // what main.cpp should do with the motor this tick
+    enum Type : uint8_t { None, Run, Stop } type = None;
+    float mm = 0;         // Run: + feeds towards the printer, - pulls back
+  };
+  explicit Feeder(const FeederSettings& s = FeederSettings()) : s_(s) {}
+  FeederSettings& settings() { return s_; }
+
+  void load() { want_ = Want::Load; }
+  void unload() { want_ = Want::Unload; }
+  void stop() { want_ = Want::Stop; }
+  void calibrate() { want_ = Want::Calibrate; }
+
+  // posMm: the motor's position in mm (+ = towards the printer); stall: the driver's DIAG;
+  // filament: the inlet switch; moving: the motor is still running its last move.
+  Move update(uint32_t nowMs, float posMm, bool stall, bool filament, bool moving);
+
+  FeedState state() const { return state_; }
+  FeedResult result() const { return result_; }
+  float inTubeMm() const { return inTube_; }     // filament fed past the gears; < 0 = unknown
+  void setInTubeMm(float mm) { inTube_ = mm; }   // restored from flash at boot
+  float progressMm(float posMm) const;           // length moved in the current job
+  bool calibrating() const { return state_ == FeedState::Calibrating; }
+  bool calibrationSampling(float posMm) const;   // constant-speed part of the calibration run
+
+ private:
+  enum class Want : uint8_t { None, Load, Unload, Stop, Calibrate };
+  FeederSettings s_;
+  FeedState state_ = FeedState::Idle;
+  FeedResult result_ = FeedResult::None;
+  Want want_ = Want::None;
+  float startPos_ = 0, inTube_ = -1;
+  bool lastFilament_ = false, autoArmed_ = false, calReturning_ = false;
+  uint32_t filamentSinceMs_ = 0;
+};
+
 }  // namespace dryer

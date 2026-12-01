@@ -79,8 +79,8 @@
 <nav class="tabs" aria-label="Versions"><a href="../index.html">Overview</a><a href="../2-roll-feeder/index.html">2-roll feeder</a><a href="../1-roll/index.html">1 roll</a><a href="../1-roll-v2/index.html" aria-current="page">1 roll v2 (twin scale)</a><a href="../dumb/index.html">Dumb (STC-3028)</a></nav>
 <header>
   <h1>Single-Reel Dryer v2: Twin Scale</h1>
-  <p class="lead">The single-reel box with its axle resting on two load cells, one under each end, so the reel weighs right wherever it sits on the axle. A 12 V 150 W PTC heater and a blower, an SHT40 probe for chamber temperature and humidity, a heater-outlet probe, and a 2.8" colour touch screen on the front. Hand-built on perfboard from through-hole parts and AliExpress modules, running the dryer firmware on an ESP32-S3 board. No filament sensor in the box: the BTT SFS goes on the printer.</p>
-  <p class="meta">Plan as of 2026-11-27 · parts about US$157 per box, housing filament and a crimp kit included.</p>
+  <p class="lead">The single-reel box with its axle resting on two load cells, one under each end, so the reel weighs right wherever it sits on the axle. A 12 V 150 W PTC heater and a blower, an SHT40 probe for chamber temperature and humidity, a heater-outlet probe, and a 2.8" colour touch screen on the front. A filament feeder (a stepper on an Ender 3 extruder) loads a new reel by itself: push the filament in and it runs it down the tube until it feels the printer's extruder. Hand-built on perfboard from through-hole parts and AliExpress modules, running the dryer firmware on an ESP32-S3 board. No motion sensor in the box: the BTT SFS goes on the printer.</p>
+  <p class="meta">Plan as of 2026-11-27 · parts about US$161 per box, housing filament and a crimp kit included.</p>
   <div class="links">
     <a href="wiring.svg">Schematic (SVG)</a>
     <a href="images/perfboard.svg">Perfboard layout</a>
@@ -94,6 +94,7 @@
     <li><a href="#changes">What changes from the 1-roll</a></li>
     <li><a href="#scale">Two load cells</a></li>
     <li><a href="#drift">Heat and the scale</a></li>
+    <li><a href="#feeder">Filament feeder</a></li>
     <li><a href="#schematic">Schematic and pins</a></li>
     <li><a href="#perfboard">Perfboard</a></li>
     <li><a href="#front">Front panel and touch screen</a></li>
@@ -109,6 +110,7 @@
   <tbody>
     <tr><td>Reel support</td><td>Bearing rollers on one load cell</td><td>Fixed 8 mm axle, its two ends on two load cells; the reel spins on hub cones with 608 bearings</td></tr>
     <tr><td>Filament sensor</td><td>BTT SFS at the box exit</td><td>None in the box (the SFS mounts on the printer)</td></tr>
+    <tr><td>Loading a reel</td><td>By hand</td><td>Feeder: push the filament in, it loads itself and stops at the printer</td></tr>
     <tr><td>Fans</td><td>Blower + exhaust</td><td>One blower; a passive vent in the lid</td></tr>
     <tr><td>Display and controls</td><td>1.3" OLED (optional) and a button</td><td>2.8" capacitive touch screen filling a 90 × 70 mm front; no button</td></tr>
     <tr><td>Controller</td><td>JLCPCB-assembled board, ESP32-C3</td><td>Perfboard: ESP32-S3-DevKitC-1 N16R8, HX711 and MP1584 modules, through-hole parts</td></tr>
@@ -139,6 +141,27 @@
   <li><strong>Chamber capped at 65 °C.</strong> The cells are usually rated to run up to about 65 °C; above that the glue under the gauges can shift the zero for good. ABS, ASA, nylon and PC dry at 65 °C, for longer.</li>
 </ul>
 
+<h2 id="feeder">Filament feeder</h2>
+<p>An Ender 3 (MK8) extruder driven by a K1C extruder stepper sits at the box exit, in the cool bay, with an Ender 3 runout-sensor housing in front of it as the inlet switch. The stepper's TMC2209 driver measures the motor's load as it turns (<em>StallGuard</em>), so the feeder can feel when the filament stops.</p>
+<ol>
+  <li><strong>Load:</strong> push the new reel's filament into the inlet. After a moment, the feeder grips it and runs it down the tube at 40 mm/s. You can also press <em>Load</em>.</li>
+  <li><strong>Stop:</strong> when the tip reaches the printer's extruder gears, it can't go further. The load jumps, the driver flags a stall, and the feeder stops and remembers how far it fed.
+    <ul>
+      <li>A maximum length (1.5 m by default) and the inlet switch stop it too, if a stall is missed or the reel runs out.</li>
+      <li>The first 40 mm don't count, while it speeds up and grips.</li>
+    </ul>
+  </li>
+  <li><strong>Print:</strong> load the filament into the printer as usual. Between moves the feeder's motor is switched off, so the printer can pull filament through it.</li>
+  <li><strong>Unload:</strong> pulls back what it fed plus 6 cm, so the tip leaves the gears and the reel can come out. Wind the slack back onto the reel by hand.</li>
+</ol>
+<p><strong>Learning the stall, once:</strong> with filament in the feeder and the tube free at the printer end, press <em>Learn</em>. It pushes 150 mm out, measures the load while running free, sets the stall threshold, and pulls the filament back. The threshold can also be nudged with − / + on the Feeder screen. Until it's learnt, loads stop at the maximum length.</p>
+<p><strong>Before the first run:</strong></p>
+<ul>
+  <li><strong>The motor must fit the extruder:</strong> a NEMA17 face (31 mm hole spacing) and a plain 5 mm shaft long enough for the MK8 gear. Take any gear off the K1C motor's shaft.</li>
+  <li><strong>Driver current:</strong> set it from the motor's label with <code>feeder_current</code>. The default is 400 mA, so it stalls before it grinds the filament.</li>
+  <li><strong>Feed length:</strong> check 100 mm feeds 100 mm. The default is 93 steps/mm, the Ender 3 extruder at 1/16 microstepping; adjust <code>feeder_steps_per_mm</code> if not.</li>
+</ul>
+
 <h2 id="schematic">Schematic and pins</h2>
 <figure><a href="wiring.svg"><img src="wiring.svg" alt="Schematic: 12 V through a 20 A fuse; MP1584 to 5 V for the ESP32-S3 DevKitC; two HX711s with a load cell each; SHT40 probe on I2C; DS18B20 on GPIO7; the 2.8 inch touch screen on SPI with its touch chip on a second I2C bus; buzzer; IRLZ44N blower switch; PC817 driving an IRF3205 that switches the 150 W PTC heater through a KSD301 and thermal fuse." loading="lazy"></a><figcaption>Schematic (open full size). Crossing wires are not joined unless a dot is shown.</figcaption></figure>
 <div class="table-wrap"><table>
@@ -154,7 +177,10 @@
     <tr><td>GPIO10, 11, 12, 13, 14</td><td>Screen SPI: CS, SDI (MOSI), SCK, DC, RESET</td><td>40 MHz; keep the wires under 20 cm</td></tr>
     <tr><td>GPIO47</td><td>Screen LED (backlight)</td><td>Dimmed to off after 10 min untouched</td></tr>
     <tr><td>GPIO15, 16, 17, 18</td><td>Touch I2C: CTP_SDA, CTP_SCL, CTP_INT, CTP_RST</td><td>Its own bus: the FT6336 is at 0x38, like an AHT20</td></tr>
-    <tr><td>GPIO21, 40, 41, 42</td><td>Spare</td><td>GPIO0, 3, 45, 46 are strapping pins and 35–37 belong to the PSRAM: none are used</td></tr>
+    <tr><td>GPIO40, 41, 42</td><td>Feeder TMC2209: STEP, DIR, EN</td><td>EN off between moves, so the printer can pull through</td></tr>
+    <tr><td>GPIO21</td><td>TMC2209 DIAG</td><td>High on a stall</td></tr>
+    <tr><td>GPIO44 / GPIO43</td><td>TMC2209 PDN_UART: RX straight, TX through R11 1 k</td><td>One-wire UART; MS1 and MS2 to GND (address 0)</td></tr>
+    <tr><td>GPIO48</td><td>Feeder inlet switch to GND</td><td>R12 10 k pull-up</td></tr>
   </tbody>
 </table></div>
 <p><strong>The 150 W heater draws about 12.5 A.</strong> The heater path never runs along perfboard tracks:</p>
@@ -181,6 +207,13 @@
       </ul>
     </td></tr>
     <tr><td>Material</td><td>Pick the material for Dry or Print; each button shows its temperature (capped at 65 °C) and drying time</td></tr>
+    <tr><td>Feeder</td><td>
+      <ul>
+        <li>Shows the state ("Loading 345 mm", "Loaded: 812 mm in the tube"), the inlet switch and the motor's load while running.</li>
+        <li>Load, Unload and Stop.</li>
+        <li>Stall threshold − / +, and Learn.</li>
+      </ul>
+    </td></tr>
     <tr><td>Settings</td><td>
       <ul>
         <li>Shows the dryer's name, address, signal and firmware version.</li>
@@ -215,12 +248,19 @@
   </li>
   <li><strong>65 °C cap</strong> on every setpoint.</li>
   <li><code>POST /api/config {"touch_flip":0-3}</code> mirrors the touch x and/or y, the same as the <em>Flip touch</em> button.</li>
+  <li><strong>Feeder:</strong>
+    <ul>
+      <li><code>POST /api/feeder {"action":"load"|"unload"|"stop"|"calibrate"}</code></li>
+      <li>Settings in <code>/api/config</code>: <code>feeder_speed</code>, <code>feeder_current</code>, <code>feeder_steps_per_mm</code>, <code>feeder_max_mm</code>, <code>feeder_sgthrs</code>, <code>feeder_invert</code>, <code>feeder_auto_load</code></li>
+      <li>State in <code>feeder</code> in <code>/api/state</code></li>
+    </ul>
+  </li>
 </ul>
 <p>The screens can be checked on a PC without the hardware: <code>sh firmware/tools/ui_sim/run.sh</code> renders each one to a PNG.</p>
 <p>Flash <code>dryer-1roll-v2-full.bin</code> at 0x0 the first time; after that, upload <code>dryer-1roll-v2.bin</code> at <code>/update</code>.</p>
 
 <h2 id="parts">Parts</h2>
-<p>All from AliExpress, through-hole where there's a choice. About US$157 per box, housing filament, a crimp kit and the "buy 2" spares included. Also available as <a href="bom.csv">bom.csv</a>.</p>
+<p>All from AliExpress, through-hole where there's a choice. About US$161 per box, housing filament, a crimp kit and the "buy 2" spares included. Also available as <a href="bom.csv">bom.csv</a>.</p>
 <h3>Control electronics (≈ US$22)</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
@@ -243,8 +283,8 @@
 <h3>Board and passives (≈ US$18)</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
-<tr><td>Resistors, 1/4 W (100 R, 470 R, 1 k, 4.7 k, 10 k)</td><td>1 kit</td><td>1/4W metal film resistor kit</td><td class="num">2.5</td><td>R1 470 R, R2 1 k, R3 10 k, R4 100 R, R5 10 k, R6 1 k, R7-R9 4.7 k</td></tr>
-<tr><td>Capacitors: 100 uF 25 V electrolytic, 100 nF ceramic</td><td>1 kit each</td><td>electrolytic capacitor kit + 100nF ceramic capacitor</td><td class="num">2</td><td>C1 100 uF + C2 100 nF on 12 V in, C3 100 nF on 3V3</td></tr>
+<tr><td>Resistors, 1/4 W (100 R, 470 R, 1 k, 4.7 k, 10 k)</td><td>1 kit</td><td>1/4W metal film resistor kit</td><td class="num">2.5</td><td>R1 470 R, R2 1 k, R3 10 k, R4 100 R, R5 10 k, R6 1 k, R7-R9 4.7 k, R11 1 k, R12 10 k</td></tr>
+<tr><td>Capacitors: 100 uF 25 V electrolytic, 100 nF ceramic</td><td>1 kit each</td><td>electrolytic capacitor kit + 100nF ceramic capacitor</td><td class="num">2</td><td>C1 100 uF + C2 100 nF on 12 V in, C3 100 nF on 3V3, C4 100 uF at the TMC2209</td></tr>
 <tr><td>Board: double-sided prototype board 9 x 15 cm</td><td>1 (pack of 5)</td><td>9x15cm double sided prototype PCB</td><td class="num">3</td><td>FR4 copes with the warm bay; the DevKitC is about 70 mm long</td></tr>
 <tr><td>Female header strips 2.54 mm</td><td>1 pack</td><td>2.54mm female header 40 pin</td><td class="num">1</td><td>Sockets for the DevKitC, HX711s and MP1584</td></tr>
 <tr><td>Screen wires: 20 cm female-female Dupont jumpers</td><td>1 pack of 40</td><td>dupont jumper wire female female 20cm</td><td class="num">1</td><td>14 wires from J9 to the screen; keep them under 20 cm</td></tr>
@@ -258,6 +298,14 @@
 <tr><td>Chamber probe: SHT40 in a sintered metal housing on a cable</td><td>1</td><td>SHT40 probe sintered stainless I2C</td><td class="num">7</td><td>Accurate at low RH, rated to 125 °C (an SHT31 probe also works)</td></tr>
 <tr><td>Heater-outlet probe: DS18B20 waterproof 1 m</td><td>1</td><td>DS18B20 waterproof probe 1m</td><td class="num">1</td><td>Catches a stalled blower before the KSD301 does</td></tr>
 <tr><td>Calibration weight 500 g</td><td>1</td><td>calibration weight 500g</td><td class="num">5</td><td>For the two-point scale calibration</td></tr>
+</tbody></table></div>
+<h3>Filament feeder (≈ US$4)</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
+<tr><td>Stepper driver: TMC2209 module (StepStick) with heatsink</td><td>1 (buy 2)</td><td>TMC2209 stepper driver UART</td><td class="num">2</td><td>Feels the stall (StallGuard) when the filament reaches the printer; quiet; set over UART</td></tr>
+<tr><td>Inlet switch: Ender 3 filament runout sensor</td><td>1</td><td>Ender 3 filament runout sensor module</td><td class="num">2.5</td><td>A ready housing with a switch and filament holes: sees new filament pushed in and starts the load</td></tr>
+<tr><td>Extruder: Ender 3 (MK8) Bowden extruder</td><td>1 (you have one)</td><td>Ender 3 extruder aluminium</td><td class="num">0</td><td>Grips the filament; its MK8 gear needs a plain 5 mm shaft</td></tr>
+<tr><td>Motor: K1C extruder stepper</td><td>1 (you have one)</td><td></td><td class="num">0</td><td>Must take the Ender extruder: NEMA17 face (31 mm holes) and a 5 mm shaft; read its rated current off the label</td></tr>
 </tbody></table></div>
 <h3>Heating and air (≈ US$20)</h3>
 <div class="table-wrap"><table>
@@ -309,6 +357,14 @@
   <li><strong>Safety parts:</strong> check the KSD301 opens with a hot-air gun before fitting it.</li>
   <li><strong>First heat, attended:</strong> connect the heater and run a PLA Dry with the lid open, then closed.</li>
   <li><strong>Drift:</strong> start <em>Learn drift</em> with a reel on, and run one ABS Dry cycle (65 °C).</li>
+  <li><strong>Feeder:</strong>
+    <ol>
+      <li>With the tube unplugged at the printer, push filament into the inlet and watch it feed. If it goes the wrong way, set <code>feeder_invert</code>.</li>
+      <li>Check 100 mm feeds 100 mm.</li>
+      <li>Press <em>Learn</em>.</li>
+      <li>Plug the tube back into the printer, and check a load stops at the printer's extruder without grinding.</li>
+    </ol>
+  </li>
 </ol>
 
 <footer>Built from <code>1-roll-v2/page.html</code> and <code>1-roll-v2/bom.csv</code> by <code>tools/build_site.py</code>.</footer>

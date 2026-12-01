@@ -31,7 +31,7 @@ class D(Draw):
 
 
 def schematic():
-    d = D(1740, 1170)
+    d = D(1740, 1190)
     d.text(30, 36, "1-roll v2 (twin scale): schematic, perfboard build", "t")
     d.text(30, 58, "ESP32-S3-DevKitC-1 N16R8, two load cells under the axle ends, 150 W PTC heater, blower, SHT40 chamber probe, "
                    "DS18B20 heater-outlet probe, 2.8\" capacitive touch screen, buzzer. Crossing wires are not joined unless a dot is shown.", "v")
@@ -66,7 +66,7 @@ def schematic():
     for y, lab in ((370, "GPIO1  SCK L"), (400, "GPIO2  DT L"), (550, "GPIO38  SCK R"), (580, "GPIO39  DT R")):
         d.term(470, y, lab)
     RX = UX + UW
-    for y, lab in ((260, "blower  GPIO5"), (425, "buzzer  GPIO6"), (580, "heater  GPIO4")):
+    for y, lab in ((260, "blower  GPIO5"), (425, "buzzer  GPIO6"), (520, "heater  GPIO4")):
         d.term(RX, y, lab, "end")
     for x, lab in ((500, "GPIO9"), (560, "GPIO8"), (640, "GPIO7")):
         d.pin_bottom(x, 700, lab)
@@ -77,9 +77,8 @@ def schematic():
         x = DX0 + k * DP
         d.o.append(f'<circle cx="{x}" cy="700" r="5" fill="#fff" stroke="#111" stroke-width="1.4"/>')
         d.o.append(f'<text class="p" x="{x + 4}" y="690" transform="rotate(-90 {x + 4} 690)">GPIO{g}</text>')
-    d.text(755, 640, "display (SPI)", "p", "middle"); d.text(865, 640, "touch (I2C 1)", "p", "middle")
-    d.text(690, 480, "spare: GPIO21, 40, 41, 42", "p", "middle")
-    d.text(690, 496, "(not 0, 3, 45, 46: strapping; 35-37: PSRAM)", "p", "middle")
+    d.text(690, 480, "no pins spare (0, 3, 45, 46: strapping;", "p", "middle")
+    d.text(690, 496, "35-37: PSRAM)", "p", "middle")
 
     # load cells + HX711s
     for n, (y0, side) in enumerate(((330, "left"), (510, "right"))):
@@ -163,7 +162,7 @@ def schematic():
 
     # heater switch: PC817 -> IRF3205, gate from 12 V
     PX = 1290
-    d.wire([(RX, 580), (1200, 580)], PURPLE, 2)
+    d.wire([(RX, 520), (1180, 520), (1180, 580), (1200, 580)], PURPLE, 2)
     d.res_h(1200, PX, 580, "R1 470 Ω", PURPLE)
     d.box(PX, 545, 100, 110, "OK1 PC817", "")
     d.term(PX, 580, "1"); d.term(PX, 620, "2")
@@ -192,6 +191,42 @@ def schematic():
     d.text(HX + 14, 640, "14 AWG back to J1", "p")
     d.text(HX + 14, 656, "Q1: 25 mm heatsink", "p")
 
+    # ---- filament feeder: TMC2209 + stepper on an Ender 3 extruder, inlet switch
+    fpins = [(535, "feed STEP  GPIO40", 1170), (550, "feed DIR  GPIO41", 1145), (565, "feed EN  GPIO42", 1120),
+             (580, "feed DIAG  GPIO21", 1095), (595, "UART RX  GPIO44", 1070), (610, "UART TX  GPIO43", 1045),
+             (625, "inlet sw  GPIO48", 950)]
+    for y, lab, x in fpins:
+        d.term(RX, y, lab, "end")
+    TY = 760
+    d.o.append(f'<rect class="mod" x="1000" y="{TY}" width="230" height="150" rx="6"/>')
+    d.text(1115, TY + 100, "U5 TMC2209", "r", "middle")
+    d.text(1115, TY + 117, "UART address 0 (MS1, MS2 to GND)", "p", "middle")
+    for (y, lab, x), name, col in zip(fpins[:5], ["STEP", "DIR", "EN", "DIAG", "PDN_UART"], [PURPLE, PURPLE, BROWN, PINK, TEAL]):
+        d.wire([(RX, y), (x, y), (x, TY)], col, 2)
+        d.o.append(f'<circle cx="{x}" cy="{TY}" r="5" fill="#fff" stroke="#111" stroke-width="1.4"/>')
+        d.o.append(f'<text class="p" x="{x + 4}" y="{TY + 12}" transform="rotate(90 {x + 4} {TY + 12})">{name}</text>')
+    # TX joins the UART line through 1 k
+    d.wire([(RX, 610), (1045, 610), (1045, 690)], TEAL, 2)
+    d.res_v(1045, 690, 742, "R11 1k", TEAL, right=False)
+    d.wire([(1045, 742), (1070, 742)], TEAL, 2); d.dot(1070, 742, TEAL)
+    # power: VM 12 V with C4, VIO 3V3, GND
+    d.flag_down(1020, TY + 150, "+12 V VM"); d.flag_down(1110, TY + 150, "VIO 3V3")
+    d.wire([(1200, TY + 150), (1200, TY + 158)], BLACK, 2); d.gnd(1200, TY + 158)
+    d.text(1030, TY + 196, "C4 100 µF 25 V across VM-GND", "p")
+    # motor
+    for i, (lab, col) in enumerate((("1A", RED), ("1B", BLUE), ("2A", GREEN), ("2B", BLACK))):
+        y = TY + 30 + i * 18
+        d.term(1230, y, lab, "end")
+        d.wire([(1230, y), (1290, y)], col, 2.4)
+    d.plain(1290, TY + 10, 150, 90, [("M1 stepper", "r"), ("K1C motor on the", "p"), ("Ender 3 extruder", "p")])
+    d.text(1300, TY + 120, "coil pairs: find them with a meter", "p")
+    # inlet switch
+    d.wire([(RX, 625), (950, 625), (950, 790)], BROWN, 2)
+    d.dot(950, 730, BROWN); d.res_h(950, 992, 730, "", BROWN); d.flag(992, 730, "3V3", ORANGE); d.text(970, 752, "R12 10k", "p", "middle")
+    d.plain(915, 790, 72, 70, [("SW2", "r"), ("inlet", "p")])
+    d.pin_top(950, 790, "")
+    d.wire([(950, 860), (950, 868)], BLACK, 2); d.gnd(950, 868)
+
     notes = [
         "Heater path (thick lines): 150 W at 12 V is about 12.5 A. 20 A fuse, 14 AWG silicone wire soldered straight to Q1's drain and source legs, "
         "not along perfboard tracks; KSD301 16 A and thermal fuse 15 A (the common 10 A ones are too small).",
@@ -200,6 +235,8 @@ def schematic():
         "(the module switches it with its own transistor); if yours lights only with LED on 3V3, wire it there.",
         "Load cell wire colours vary between makers: a cell that reads backwards still works (the calibration takes the sign), but swap A+/A− for tidiness.",
         "On the board: C1 100 µF 25 V and C2 100 nF across the 12 V input, C3 100 nF across 3V3/GND near the HX711s. All grounds (⏚) meet at J1's black wire.",
+        "Feeder: the TMC2209 senses the stall (StallGuard) and raises DIAG. Its UART is one wire: GPIO44 straight to PDN_UART, GPIO43 through R11. "
+        "On DevKitC v1.1 boards the RGB LED sits on GPIO38 and may flicker with the right HX711's clock: harmless.",
     ]
     for i, n in enumerate(notes):
         d.text(30, 1060 + i * 19, n, "v")
@@ -243,6 +280,10 @@ def perfboard():
     part(62, 72, 26, 7, "J2", "blower")
     part(62, 82, 26, 9, "J3", "SHT40 probe")
     part(62, 94, 26, 8, "J5", "DS18B20")
+    part(4, 84, 18, 24, "U5", "TMC2209", "mod")
+    part(24, 84, 12, 12, "C4 R11", "R12")
+    part(38, 84, 18, 8, "J10", "feeder motor")
+    part(38, 95, 18, 8, "J11", "inlet switch")
     part(4, 116, 36, 21, "U3 HX711 L", "", "mod")
     part(50, 116, 36, 21, "U4 HX711 R", "", "mod")
     part(10, 139, 22, 8, "J7", "cell L")
