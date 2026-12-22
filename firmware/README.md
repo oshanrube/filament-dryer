@@ -5,6 +5,8 @@ PlatformIO + Arduino firmware for the ESP32-C3, set up like the gate controller.
 - **`dryer-1roll`** runs both 1-roll controllers: the 1-roll PCB (`pcb/1-roll/`) and the perfboard build (`1-roll/perfboard/`). They share a pin map.
 - **`dryer-1roll-v2`** runs the 1-roll v2 "twin scale" perfboard (`1-roll-v2/`): two load cells, one blower, no SFS, a 2.42" or 1.3" OLED. See [1-roll v2](#1-roll-v2-twin-scale) below.
 
+- **`dryer-nice28`** runs the 1-roll lite (`1-roll-lite/`) on the NiceMCU-32S-DEV 2.8" display board. See [1-roll lite](#1-roll-lite-nicemcu-display-board) below.
+
 The 2-roll feeder board (MCP23017, feeder drivers) is not covered yet.
 
 **Status:** both build, and the control logic passes its 31 host tests. It has **not run on real hardware yet**: check the bench steps below before trusting it with a heater.
@@ -24,8 +26,8 @@ The 2-roll feeder board (MCP23017, feeder drivers) is not covered yet.
 
 | File | Flash it | When |
 | --- | --- | --- |
-| `dryer-1roll-full.bin` (`dryer-1roll-v2-full.bin` for v2) | at **0x0** over USB | A blank board: bootloader, partition table, boot_app0 and the app in one image |
-| `dryer-1roll.bin` (`dryer-1roll-v2.bin`) | through the dryer's web page, `http://filament-dryer-xxxx.local/update` | Updates over Wi-Fi |
+| `dryer-1roll-full.bin` (`dryer-1roll-v2-full.bin`, `dryer-nice28-full.bin`) | at **0x0** over USB | A blank board: bootloader, partition table, boot_app0 and the app in one image (the NiceMCU's bootloader sits at 0x1000 inside it) |
+| `dryer-1roll.bin` (`dryer-1roll-v2.bin`, `dryer-nice28.bin`) | through the dryer's web page, `http://filament-dryer-xxxx.local/update` | Updates over Wi-Fi |
 
 Flashing the full image over USB-C, either way:
 
@@ -153,6 +155,34 @@ Build `dryer-1roll-v2` (`-D DRYER_BOARD_V2=1`) for an **ESP32-S3-DevKitC-1 N16R8
   - **Motor off between moves:** the driver is disabled, so the printer can pull filament through.
   - **API:** `POST /api/feeder {"action":"load"|"unload"|"stop"|"calibrate"}`. Settings `feeder_speed` (40 mm/s), `feeder_current` (400 mA), `feeder_steps_per_mm` (93), `feeder_max_mm` (1500), `feeder_sgthrs` (0 = not learnt), `feeder_invert`, `feeder_auto_load`. State under `feeder` in `/api/state`.
 - **Settings** live in flash under the same `dryer` namespace (keys `o1 o2 k1 k2 d1 d2 refc empty tflip fd_spd fd_ma fd_spm fd_max fd_sg fd_inv fd_auto fd_tube`).
+
+## 1-roll lite (NiceMCU display board)
+
+Build `dryer-nice28` (`-D DRYER_BOARD_NICE28=1`) for the **NiceMCU-32S-DEV 2.8"** board: ESP32 (XH-32S, 4 MB, no PSRAM), `min_spiffs.csv` (two 1.9 MB app slots, so updates over Wi-Fi fit). The board's own screen and touch:
+- **Screen:** ST7789 on SPI (MOSI 13, SCK 14, CS 15, DC 12), driven by LovyanGFX at 27 MHz; the maker's demo uses 24 MHz.
+- **Backlight:** GPIO25.
+- **Reset:** shared with EN. GPIO2 is pulsed low for 20 ms at start, as the maker's demo does.
+- **Touch:** CST816D at 0x15 (SDA 33, SCL 32, INT 36).
+- **Source:** `NiceMCU-01/NiceMCU-32S-DEV_2.8IPS`, `Factory_UI/BoardConfig.h`.
+
+| Pin (connector) | Job |
+|---|---|
+| IO27 (SPI) | Heater (PC817 → IRF3205) |
+| IO23 (SPI) | Fan (IRLZ44N) |
+| IO18 (SPI) / IO39 (I/O) | HX711 SCK / DT: four load-cell feet in parallel |
+| IO19 (SPI) | DS18B20 heater outlet |
+| IO21 / IO22 (I2C) | AHT30 (found at 0x38, read like the AHT20) |
+| IO4 / 16 / 17 | On-board RGB LED, active low: status |
+
+Differences from the other touch board:
+- **Scale:** one HX711 and the 1-roll's one-step calibration (`POST /api/calibrate {"grams":500}`); no drift learning.
+- **Temperature:** no 65 °C cap, because the cells are under the feet, outside the heat.
+- **Hardware not fitted:** no feeder and no buzzer.
+- **UI:** the same as v2 minus the feeder page, with a one-step scale page.
+- **`/api/state`:** `"board":"nice28"`, `touch_flip` and `display_invert`.
+- **`POST /api/config`:** `{"display_invert":true|false}` swaps the screen's colours; `{"touch_flip":0-7}` mirrors (bits 0, 1) or swaps (bit 2) the touch axes. Both are also in the Settings screen.
+
+`BOARD=nice28 sh tools/ui_sim/run.sh` renders its screens on a PC.
 
 ## Bench checks before the first real heat
 

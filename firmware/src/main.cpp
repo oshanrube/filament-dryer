@@ -3,6 +3,9 @@
 //   dryer-1roll-v2   1-roll v2 "twin scale" perfboard (DRYER_BOARD_V2) on an ESP32-S3-DevKitC-1 N16R8:
 //                    the axle on two load cells, one blower, no SFS, a 2.8" capacitive touch screen,
 //                    chamber capped at 65 °C
+//   dryer-nice28     1-roll lite (DRYER_BOARD_NICE28) on the NiceMCU-32S-DEV 2.8" board: ESP32 with its
+//                    own ST7789 screen and CST816D touch, AHT30, four load-cell feet on one HX711,
+//                    heater and fan, no SFS, no feeder
 //
 // FreeRTOS tasks, as in the gate controller:
 //   control task  sensors, heater, fans, scale, button, buzzer, OLED. Never waits on the network,
@@ -14,6 +17,13 @@
 #ifndef DRYER_BOARD_V2
 #define DRYER_BOARD_V2 0
 #endif
+#ifndef DRYER_BOARD_NICE28
+#define DRYER_BOARD_NICE28 0
+#endif
+#define BOARD_1ROLL (!DRYER_BOARD_V2 && !DRYER_BOARD_NICE28)   // the original 1-roll PCB / perfboard
+#define HAS_TOUCH_UI (DRYER_BOARD_V2 || DRYER_BOARD_NICE28)
+#define UI_TWIN_SCALE DRYER_BOARD_V2                          // the touch UI's scale and feeder screens
+#define UI_FEEDER DRYER_BOARD_V2
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -22,9 +32,10 @@
 #include <HX711.h>
 #include <OneWire.h>
 #include <Preferences.h>
-#if !DRYER_BOARD_V2
+#if BOARD_1ROLL
 #include <U8g2lib.h>
-#else
+#endif
+#if DRYER_BOARD_V2
 #include <FastAccelStepper.h>
 #include <TMCStepper.h>
 #endif
@@ -71,6 +82,21 @@ constexpr int FEED_TX = 43;    // to PDN_UART through 1 k
 constexpr int FEED_RX = 44;    // straight to PDN_UART
 constexpr int FEED_SW = 48;    // inlet switch to GND (10 k pull-up): closed = filament in
 constexpr int BUTTON = -1, RUNOUT = -1, MOTION = -1, EXHAUST = -1;   // not fitted
+#elif DRYER_BOARD_NICE28
+// NiceMCU-32S-DEV 2.8" board (1-roll-lite/wiring.svg). The screen and touch pins are the maker's
+// (NiceMCU-01/NiceMCU-32S-DEV_2.8IPS, Factory_UI/BoardConfig.h); the rest come out on its connectors.
+constexpr int HEATER = 27;    // SPI connector "IO27(CS)": PC817 -> IRF3205, off at boot
+constexpr int BLOWER = 23;    // SPI connector "IO23(MOSI)": IRLZ44N gate
+constexpr int HX_SCK = 18;    // SPI connector "IO18(SCK)": HX711 clock (four feet in parallel)
+constexpr int ONEWIRE = 19;   // SPI connector "IO19(MISO)": DS18B20, heater outlet (4.7 k pull-up)
+constexpr int HX_DT = 39;     // I/O connector (input only): HX711 data
+constexpr int SDA = 21, SCL = 22;                       // I2C connector: AHT30
+constexpr int TFT_MOSI = 13, TFT_SCK = 14, TFT_CS = 15, TFT_DC = 12, TFT_RST = -1;   // reset = the module's EN
+constexpr int TFT_BL = 25;    // backlight, active high
+constexpr int LCD_PULSE = 2;  // the maker's demo pulses this low for 20 ms at start-up
+constexpr int TP_SDA = 33, TP_SCL = 32, TP_INT = 36, TP_RST = -1;   // CST816D, 0x15
+constexpr int LED_R = 4, LED_G = 16, LED_B = 17;         // on-board RGB LED, active low
+constexpr int BUZZER = -1, BUTTON = -1, RUNOUT = -1, MOTION = -1, EXHAUST = -1;   // not fitted
 #else
 // Same on the 1-roll PCB and the perfboard (see 1-roll/page.html and 1-roll/perfboard/).
 constexpr int HX_SCK = 0;
@@ -122,14 +148,15 @@ static Snapshot snapshot() {
 }
 
 enum class CmdType : uint8_t { SetMode, SetMaterial, ClearFault, Tare, Calibrate, SetEmptyReel, SetMmPerPulse, SetRunoutInvert, ResetMotion,
-                              CalPoint, LearnDrift, SetTouchFlip, Beep, FeederAction, FeederConfig };
+                              CalPoint, LearnDrift, SetTouchFlip, Beep, FeederAction, FeederConfig, SetDisplayInvert };
 enum class FeedAct : int { Load = 0, Unload = 1, Stop = 2, Calibrate = 3 };
 enum class FeedKey : int { Speed = 0, Current = 1, StepsPerMm = 2, MaxMm = 3, Sgthrs = 4, Invert = 5, AutoLoad = 6 };
 enum class CalStep : int { Left = 0, Right = 1, Centre = 2 };
 struct Cmd { CmdType type; Mode mode; int material; float value; };
 static QueueHandle_t g_cmds;
 static volatile bool g_wifiResetRequested = false;
-static volatile uint8_t g_touchFlip = 0;   // v2: bit 0 mirrors touch x, bit 1 mirrors y (some panels are fitted flipped)
+static volatile uint8_t g_touchFlip = 0;   // touch boards: bit 0 mirrors x, bit 1 mirrors y, bit 2 swaps the axes
+static volatile bool g_displayInvert = DRYER_BOARD_NICE28;   // touch boards: colours inverted (IPS panels usually need it)   // v2: bit 0 mirrors touch x, bit 1 mirrors y (some panels are fitted flipped)
 
 static bool sendCmd(const Cmd& c) { return xQueueSend(g_cmds, &c, 0) == pdTRUE; }
 
@@ -223,7 +250,7 @@ static const char* chamberTypeName(ChamberType c) {
 static OneWire g_ow(pin::ONEWIRE);
 static DallasTemperature g_ds(&g_ow);
 static HX711 g_hx;
-#if !DRYER_BOARD_V2
+#if BOARD_1ROLL
 // SH1106 1.3" OLED. Passing the pins makes U8g2 start Wire on GPIO7/8, not the core's defaults.
 static U8G2_SH1106_128X64_NONAME_F_HW_I2C g_sh1106(U8G2_R0, U8X8_PIN_NONE, pin::SCL, pin::SDA);
 static U8G2* g_oled = &g_sh1106;
@@ -247,7 +274,7 @@ struct Beeper {
   }
 };
 
-#if !DRYER_BOARD_V2
+#if BOARD_1ROLL
 static void drawOled(const Snapshot& s, const char* netLine) {
   char buf[32];
   g_oled->clearBuffer();
@@ -286,7 +313,7 @@ static void controlTask(void*) {
   esp_task_wdt_add(NULL);
 
   Wire.begin(pin::SDA, pin::SCL, 100000);
-#if !DRYER_BOARD_V2
+#if BOARD_1ROLL
   g_oled->setBusClock(100000);
   g_oled->begin();
 #endif
@@ -352,10 +379,13 @@ static void controlTask(void*) {
   bool haveCalPoint = false;
   const char* calStatus = g_twin.calibrated() ? "" : "not calibrated";
   uint32_t hx2AtMs = 0;
-#else
+#elif BOARD_1ROLL
   pinMode(pin::RUNOUT, INPUT_PULLUP);
   pinMode(pin::MOTION, INPUT);
   attachInterrupt(digitalPinToInterrupt(pin::MOTION), onMotion, RISING);
+#endif
+#if DRYER_BOARD_NICE28
+  for (int p : {pin::LED_R, pin::LED_G, pin::LED_B}) { pinMode(p, OUTPUT); digitalWrite(p, HIGH); }   // off
 #endif
 
   Controller ctl;
@@ -386,7 +416,7 @@ static void controlTask(void*) {
   Fault lastFault = Fault::None;
   uint32_t lastFaultBeep = 0;
   // button
-#if !DRYER_BOARD_V2
+#if BOARD_1ROLL
   bool btnDown = false; uint32_t btnSince = 0;
 #else
   (void)lastOled;
@@ -450,7 +480,8 @@ static void controlTask(void*) {
             else calStatus = "drift: not enough temperature range";
           }
           break;
-        case CmdType::SetTouchFlip: g_touchFlip = (uint8_t)(c.material & 3); prefs.putUChar("tflip", g_touchFlip); break;
+        case CmdType::SetTouchFlip: g_touchFlip = (uint8_t)(c.material & 7); prefs.putUChar("tflip", g_touchFlip); break;
+        case CmdType::SetDisplayInvert: g_displayInvert = c.value != 0; prefs.putBool("dinv", g_displayInvert); break;
         case CmdType::FeederAction:
           switch ((FeedAct)c.material) {
             case FeedAct::Load: feeder.load(); break;
@@ -488,8 +519,10 @@ static void controlTask(void*) {
           if (median.count() && g_cal.calibrate(median.value(), c.value)) { saveCal(); beeper.play({60, 80, 60}, now); }
           break;
         case CmdType::SetEmptyReel: g_cal.emptyReelG = c.value; saveCal(); break;
-        case CmdType::CalPoint: case CmdType::LearnDrift: case CmdType::SetTouchFlip: case CmdType::Beep:
-        case CmdType::FeederAction: case CmdType::FeederConfig: break;
+        case CmdType::SetTouchFlip: g_touchFlip = (uint8_t)(c.material & 7); prefs.putUChar("tflip", g_touchFlip); break;
+        case CmdType::SetDisplayInvert: g_displayInvert = c.value != 0; prefs.putBool("dinv", g_displayInvert); break;
+        case CmdType::Beep: beeper.play({(uint16_t)(c.value > 0 ? c.value : 30)}, now); break;
+        case CmdType::CalPoint: case CmdType::LearnDrift: case CmdType::FeederAction: case CmdType::FeederConfig: break;
 #endif
         case CmdType::SetMmPerPulse: if (c.value > 0) { mmPerPulse = c.value; prefs.putFloat("mmpp", mmPerPulse); } break;
         case CmdType::SetRunoutInvert: runoutInvert = c.value != 0; prefs.putBool("runinv", runoutInvert); break;
@@ -603,9 +636,24 @@ static void controlTask(void*) {
     digitalWrite(pin::HEATER, heatOn ? HIGH : LOW);
     digitalWrite(pin::BLOWER, out.blower ? HIGH : LOW);
     if (pin::EXHAUST >= 0) digitalWrite(pin::EXHAUST, out.exhaust ? HIGH : LOW);
-    digitalWrite(pin::BUZZER, beeper.update(now) ? HIGH : LOW);
+    bool beepOn = beeper.update(now);
+    if (pin::BUZZER >= 0) digitalWrite(pin::BUZZER, beepOn ? HIGH : LOW);
+#if DRYER_BOARD_NICE28
+    // status on the RGB LED (active low): red blinking = fault, yellow = heating, blue = drying or
+    // keeping dry without heat, green = off and fine, dim flicker of blue while the scale has no reading
+    {
+      bool r = false, g = false, b = false;
+      if (ctl.fault() != Fault::None) r = (now / 250) % 2;
+      else if (heatOn) { r = true; g = true; }
+      else if (ctl.mode() != Mode::Off) b = true;
+      else g = (now % 3000) < 80;
+      digitalWrite(pin::LED_R, r ? LOW : HIGH);
+      digitalWrite(pin::LED_G, g ? LOW : HIGH);
+      digitalWrite(pin::LED_B, b ? LOW : HIGH);
+    }
+#endif
 
-#if !DRYER_BOARD_V2
+#if BOARD_1ROLL
     // ---- front button: short = acknowledge a fault, or next mode; 3 s = tare; 10 s = forget Wi-Fi
     bool down = digitalRead(pin::BUTTON) == LOW;
     if (down && !btnDown) { btnDown = true; btnSince = now; }
@@ -656,8 +704,9 @@ static void controlTask(void*) {
 #else
       float grams = scaleOk ? g_cal.gramsFromRaw(median.value()) : 0;
       float emptyReel = g_cal.emptyReelG;
-      bool runHigh = digitalRead(pin::RUNOUT) == HIGH;
-      uint32_t pulses = g_motionPulses - motionBase;
+      s.scaleCalibrated = g_cal.scale != 1.0f;   // still the default factor: never calibrated
+      bool runHigh = pin::RUNOUT >= 0 && digitalRead(pin::RUNOUT) == HIGH;
+      uint32_t pulses = BOARD_1ROLL ? g_motionPulses - motionBase : 0;
 #endif
       float left = grams - emptyReel;
       if (left < 0) left = 0;
@@ -676,7 +725,7 @@ static void controlTask(void*) {
       g_snap = s;
       portEXIT_CRITICAL(&g_mux);
     }
-#if !DRYER_BOARD_V2
+#if BOARD_1ROLL
     if (now - lastOled >= 1000) {
       lastOled = now;
       char line[32];
@@ -728,6 +777,7 @@ static String stateJson() {
   d["board"] = "1roll-v2";
   d["max_c"] = 65;
   d["touch_flip"] = g_touchFlip;
+  d["display_invert"] = (bool)g_displayInvert;
   JsonObject fd = d.createNestedObject("feeder");
   fd["state"] = feedStateName(s.feedState); fd["result"] = feedResultName(s.feedResult);
   fd["in_tube_mm"] = s.feedInTube; fd["progress_mm"] = s.feedProgress; fd["filament"] = s.feedFilament;
@@ -743,6 +793,11 @@ static String stateJson() {
   dr["ref_c"] = s.refC;
   JsonArray gpc = dr.createNestedArray("g_per_c");
   gpc.add(s.driftGPerC[0]); gpc.add(s.driftGPerC[1]);
+#elif DRYER_BOARD_NICE28
+  d["board"] = "nice28";
+  d["touch_flip"] = g_touchFlip;
+  d["display_invert"] = (bool)g_displayInvert;
+  sc["calibrated"] = s.scaleCalibrated;
 #else
   d["board"] = "1roll";
   d["exhaust"] = s.exhaust;
@@ -817,10 +872,15 @@ static String handleCommand(const String& cmd, JsonVariantConst body) {
       if (v < f.lo || v > f.hi) return String(f.key) + " out of range";
       c.type = CmdType::FeederConfig; c.material = (int)f.k; c.value = v; sendCmd(c);
     }
-    if (body.containsKey("touch_flip")) {   // 0..3: bit 0 mirrors x, bit 1 mirrors y
+#endif
+#if HAS_TOUCH_UI
+    if (body.containsKey("touch_flip")) {   // 0..7: bit 0 mirrors x, bit 1 mirrors y, bit 2 swaps the axes
       int f = body["touch_flip"] | -1;
-      if (f < 0 || f > 3) return "touch_flip must be 0-3";
+      if (f < 0 || f > 7) return "touch_flip must be 0-7";
       c.type = CmdType::SetTouchFlip; c.material = f; sendCmd(c);
+    }
+    if (body.containsKey("display_invert")) {   // true / false: swaps the screen's colours
+      c.type = CmdType::SetDisplayInvert; c.value = (body["display_invert"] | false) ? 1 : 0; sendCmd(c);
     }
 #endif
     return "";
@@ -893,7 +953,7 @@ static void startServices() {
   g_servicesUp = true;
 }
 
-#if DRYER_BOARD_V2
+#if HAS_TOUCH_UI
 #include "ui_v2.h"
 #endif
 
@@ -908,7 +968,10 @@ void setup() {
   g_cal.emptyReelG = prefs.getFloat("empty", 0);
 #if DRYER_BOARD_V2
   loadTwin();
-  g_touchFlip = prefs.getUChar("tflip", 0) & 3;
+#endif
+#if HAS_TOUCH_UI
+  g_touchFlip = prefs.getUChar("tflip", 0) & 7;
+  g_displayInvert = prefs.getBool("dinv", g_displayInvert);
 #endif
 
   uint8_t mac[6];
@@ -920,7 +983,7 @@ void setup() {
   g_cmds = xQueueCreate(16, sizeof(Cmd));
   esp_task_wdt_init(10, true);              // the control task resets the chip if it ever stalls 10 s
   xTaskCreate(controlTask, "control", 8192, nullptr, 2, nullptr);
-#if DRYER_BOARD_V2
+#if HAS_TOUCH_UI
   ui::start();                              // touch screen, its own task (ui_v2.h)
 #endif
 

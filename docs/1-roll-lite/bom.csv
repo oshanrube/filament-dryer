@@ -1,0 +1,26 @@
+section,part,qty,aliexpress_search,approx_usd,why
+Controller and sensors,"Display board: NiceMCU-32S-DEV 2.8"" (ESP32, ST7789 IPS, CST816D touch)",1 (you have one),Esp32 2.8-inch St7789 Ips Touch Screen Development Board 240*320,13,"Screen, touch, Wi-Fi and the ESP32 in one; everything else plugs into its connectors"
+Controller and sensors,"Cables for its connectors: MX1.25 (1.25 mm) pre-crimped, 4-pin",3,MX1.25 4P cable 1.25mm double head,1.5,"UART (VIN/GND), I2C (AHT30), SPI (IO27/18/19/23). The board's sockets are 1.25 mm Molex PicoBlade style, not JST PH or XH"
+Controller and sensors,"Cable: MX1.25 (1.25 mm) pre-crimped, 3-pin",1,MX1.25 3P cable 1.25mm,0.5,I/O connector (3V3 / IO39 / GND) for the HX711
+Controller and sensors,Temperature + humidity: AHT30 probe,1,AHT30 temperature humidity sensor probe I2C,4,"Rated to 120 °C, CRC-checked readings; plugs into the I2C connector (3V3, SDA, SCL, GND)"
+Controller and sensors,Heater-outlet probe: DS18B20 waterproof 1 m,1,DS18B20 waterproof probe 1m,1,The firmware won't heat without it: it catches a stalled blower
+Controller and sensors,"Scale amplifier: HX711 module (Tronic, Rs 160)",1,HX711 load cell amplifier module,1,"All four feet in parallel on channel A. Tronic: tronic.lk/product/hx711-dual-channel-24-bit-ad-conversion-weighing-sensor"
+Controller and sensors,Load-cell feet: K1C bed strain gauges,4 (you have them),Creality K1 strain gauge,0,"One under each foot; wired in parallel, so the sum is the whole box"
+Controller and sensors,12 V to 5 V buck: MP1584EN module,1 (buy 3),MP1584EN mini buck module,0.6,"Set to 5.0 V before connecting; feeds VIN on the board's UART connector"
+Drivers (perfboard),Heater MOSFET Q1: IRF3205 TO-220,1 (pack of 10),IRF3205 TO-220,2,"About 2 W at 12.5 A with the 12 V gate drive"
+Drivers (perfboard),Heatsink for Q1: TO-220 25 x 23 x 16 mm,1 (pack),TO-220 heatsink 25x23x16mm,1,
+Drivers (perfboard),Gate optocoupler OK1: PC817 DIP-4,1 (pack),PC817 DIP-4,0.5,Drives Q1's gate from 12 V
+Drivers (perfboard),Fan MOSFET Q2: IRLZ44N TO-220,1 (pack of 10),IRLZ44N TO-220,2,Logic-level: fully on from 3.3 V
+Drivers (perfboard),Flyback diode D1: 1N5819,1 (pack),1N5819 DO-41,0.5,Across the blower
+Drivers (perfboard),"Resistors, 1/4 W (100 R, 470 R, 1 k, 4.7 k, 10 k)",1 kit,1/4W metal film resistor kit,2.5,"R1 470 R, R2 1 k, R3 10 k, R4 100 R, R5 10 k, R6 4.7 k"
+Drivers (perfboard),"Capacitors: 100 uF 25 V, 100 nF",1 kit each,electrolytic capacitor kit + 100nF ceramic capacitor,2,Across the 12 V input
+Drivers (perfboard),Board: double-sided prototype board 5 x 7 cm,1 (pack of 10),5x7cm double sided prototype PCB,1.5,"MP1584, drivers, HX711 and the junction for the four feet"
+Drivers (perfboard),Screw terminals 5.08 mm 2-pin,4,KF128 5.08mm 2 pin screw terminal,0.5,"12 V in, blower, and the feet's junction"
+Heating and air,PTC air heater 12 V 150 W,1 (buy 2),PTC heater 12V 150W insulated aluminium,10,"The same heater as the 1-roll boxes"
+Heating and air,Blower: 5015 12 V dual ball bearing,1 (buy 2),5015 blower 12V dual ball bearing,7,
+Heating and air,KSD301 85 °C normally closed 16 A,2,KSD301 85 normally closed 16A,1.5,"Hardware cut-out, resets as it cools"
+Heating and air,Thermal fuse 92 °C 15 A,10-pack,thermal fuse 92C 15A,1.5,One-shot last resort
+Power and wiring,XT60 male + female pair,1,XT60 male female pair,0.5,
+Power and wiring,Inline ATO fuse holder (14 AWG) + 20 A fuses,1,inline ATO blade fuse holder 14AWG 20A,2,F1 on the + lead
+Power and wiring,Heater-path wire 14 AWG silicone,2 m red + 2 m black,14AWG silicone wire,4,About 12.5 A
+Power and wiring,Signal wire 22 AWG silicone,set,22AWG silicone wire 6 colours,5,"Feet, probes, blower"

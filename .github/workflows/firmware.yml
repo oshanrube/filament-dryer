@@ -59,23 +59,24 @@ jobs:
         run: pio test -e native
 
       # dryer-1roll: the 1-roll PCB and its perfboard. dryer-1roll-v2: the twin-scale perfboard.
+      # dryer-nice28: the 1-roll lite on the NiceMCU-32S-DEV 2.8" display board.
       - name: Build
-        run: pio run -e dryer-1roll -e dryer-1roll-v2
+        run: pio run -e dryer-1roll -e dryer-1roll-v2 -e dryer-nice28
 
       # <env>.bin is the app only: what /update takes over Wi-Fi. <env>-full.bin adds the
       # bootloader, partition table and boot_app0, and flashes a blank board at 0x0.
-      # dryer-1roll is an ESP32-C3 with 4 MB; dryer-1roll-v2 an ESP32-S3 with 16 MB.
+      # env:chip:flash size:bootloader offset. The C3 and S3 boot from 0x0, the classic ESP32 from 0x1000.
       - name: Make the images
         run: |
           pkgs=~/.platformio/packages
-          for spec in dryer-1roll:esp32c3:4MB dryer-1roll-v2:esp32s3:16MB; do
-            env=${spec%%:*}; rest=${spec#*:}; chip=${rest%%:*}; size=${rest#*:}
+          for spec in dryer-1roll:esp32c3:4MB:0x0 dryer-1roll-v2:esp32s3:16MB:0x0 dryer-nice28:esp32:4MB:0x1000; do
+            IFS=: read -r env chip size boot <<< "$spec"
             build=.pio/build/$env
             cp "$build/firmware.bin" "$env.bin"
             python "$pkgs/tool-esptoolpy/esptool.py" --chip "$chip" merge_bin \
               -o "$env-full.bin" \
               --flash_mode keep --flash_freq keep --flash_size "$size" \
-              0x0     "$build/bootloader.bin" \
+              "$boot"  "$build/bootloader.bin" \
               0x8000  "$build/partitions.bin" \
               0xe000  "$pkgs/framework-arduinoespressif32/tools/partitions/boot_app0.bin" \
               0x10000 "$build/firmware.bin"
@@ -83,7 +84,7 @@ jobs:
 
       - name: Report flash headroom
         run: |
-          for spec in dryer-1roll:1310720 dryer-1roll-v2:6553600; do   # app0 in default.csv / default_16MB.csv
+          for spec in dryer-1roll:1310720 dryer-1roll-v2:6553600 dryer-nice28:1966080; do   # app0: default.csv / default_16MB.csv / min_spiffs.csv
             env=${spec%%:*}; limit=${spec#*:}
             size=$(stat -c%s "$env.bin")
             pct=$(( size * 100 / limit ))
@@ -110,6 +111,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          files="dryer-1roll.bin dryer-1roll-full.bin dryer-1roll-v2.bin dryer-1roll-v2-full.bin"
+          files="dryer-1roll.bin dryer-1roll-full.bin dryer-1roll-v2.bin dryer-1roll-v2-full.bin dryer-nice28.bin dryer-nice28-full.bin"
           gh release create "$GITHUB_REF_NAME" $files --generate-notes \
             || gh release upload "$GITHUB_REF_NAME" $files --clobber

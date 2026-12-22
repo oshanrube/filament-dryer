@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Single-Reel Dryer Lite: Display Board</title>
+<meta name="description" content="Single-reel dryer on the NiceMCU 2.8 inch ESP32 display board: AHT30, load-cell feet, heater and fan.">
+<style>
+  :root {
+    --bg: #ffffff; --surface: #f6f8fa; --text: #1f2328; --muted: #59636e;
+    --border: #d1d9e0; --accent: #0969da; --warn: #bc4c00; --code-bg: #eff2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1117; --surface: #151b23; --text: #e6edf3; --muted: #9198a1;
+      --border: #3d444d; --accent: #4493f8; --warn: #f0883e; --code-bg: #1f2630;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1117; --surface: #151b23; --text: #e6edf3; --muted: #9198a1;
+    --border: #3d444d; --accent: #4493f8; --warn: #f0883e; --code-bg: #1f2630;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 16px 80px; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 8px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.45rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+  p, li { max-width: 72ch; }
+  a { color: var(--accent); }
+  .lead { font-size: 1.08rem; }
+  .meta { color: var(--muted); font-size: .92rem; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: .95rem; }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin: 24px 0; }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav.toc li { break-inside: avoid; }
+  @media (max-width: 600px) { nav.toc ol { columns: 1; } }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: .9em; overflow-wrap: anywhere; }
+  .table-wrap { overflow-x: auto; margin: 12px 0 20px; border: 1px solid var(--border); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; white-space: nowrap; }
+  figure { margin: 20px 0 28px; }
+  figure img { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: 6px; }
+  .callout { border-left: 3px solid var(--warn); background: var(--surface); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .formula { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; overflow-x: auto; }
+  ul.checks { list-style: none; padding-left: 0; }
+  ul.checks li::before { content: "☐  "; color: var(--muted); }
+  footer { margin-top: 64px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--border); padding-top: 16px; }
+  .site { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .site .brand { font-weight: 700; color: var(--text); text-decoration: none; }
+  .site .repo { font-size: .9rem; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 0 0 28px; overflow-x: auto; }
+  .tabs a { padding: 10px 14px; text-decoration: none; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tabs a:hover { color: var(--text); }
+  .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 20px 0; }
+  .card { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: var(--surface); }
+  .card h3 { margin-top: 0; }
+  .card img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+  .pin { white-space: nowrap; }
+  .wire { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: .8rem; line-height: 1.5; border: 1px solid var(--border); margin-left: 4px; }
+  .wire::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid #8c959f; }
+  .wire-red::before { background: #d1242f; } .wire-black::before { background: #24292f; } .wire-white::before { background: #ffffff; }
+  .wire-yellow::before { background: #d4a72c; } .wire-blue::before { background: #0969da; } .wire-green::before { background: #1a7f37; }
+  .wire-motor::before { background: #8250df; }
+</style>
+<body>
+<main>
+<div class="site"><a class="brand" href="../index.html">Filament Dryer</a><a class="repo" href="https://github.com/oshanrube/filament-dryer">GitHub repository</a></div>
+<nav class="tabs" aria-label="Versions"><a href="../index.html">Overview</a><a href="../2-roll-feeder/index.html">2-roll feeder</a><a href="../1-roll/index.html">1 roll</a><a href="../1-roll-v2/index.html">1 roll v2 (twin scale)</a><a href="../1-roll-lite/index.html" aria-current="page">1 roll lite (display board)</a><a href="../dumb/index.html">Dumb (STC-3028)</a></nav>
+<header>
+  <h1>Single-Reel Dryer Lite: Display Board</h1>
+  <p class="lead">A simpler single-reel dryer built around the NiceMCU-32S-DEV 2.8" display board: an ESP32 with its own colour touch screen, so the controller and the front panel are one part. An AHT30 measures temperature and humidity, four K1C strain gauges under the feet weigh the reel, and two MOSFETs on a small perfboard switch the 150 W heater and the blower. It reports to the Printer Control Center over Wi-Fi with the same API as the other dryers.</p>
+  <p class="meta">Plan as of 2026-12-22 · parts about US$66 per box, display board included, housing as the 1-roll v2.</p>
+  <div class="links">
+    <a href="wiring.svg">Wiring (SVG)</a>
+    <a href="bom.csv">Parts list (CSV)</a>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#board">The display board and its pins</a></li>
+    <li><a href="#wiring">Wiring</a></li>
+    <li><a href="#scale">Load-cell feet</a></li>
+    <li><a href="#firmware">Firmware</a></li>
+    <li><a href="#parts">Parts</a></li>
+    <li><a href="#build">Build and test</a></li>
+  </ol>
+</nav>
+
+<h2 id="board">The display board and its pins</h2>
+<p>The board (silkscreen <code>NiceMCU_32S_DEV2.0</code>, an XH-32S ESP32 module with 4 MB flash and no PSRAM) drives its own screen and touch.</p>
+<ul>
+  <li><strong>Screen:</strong> ST7789, 240 × 320 IPS, on GPIO13/14/15/12.</li>
+  <li><strong>Backlight:</strong> GPIO25.</li>
+  <li><strong>Touch:</strong> CST816D at I2C 0x15, on GPIO33/32, interrupt on 36.</li>
+</ul>
+<p>These come from the maker's demo code (<a href="https://github.com/NiceMCU-01/NiceMCU-32S-DEV_2.8IPS">NiceMCU-01/NiceMCU-32S-DEV_2.8IPS</a>, <code>Factory_UI/BoardConfig.h</code>). The rest is used through its small connectors:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Connector (as printed)</th><th>Pin</th><th>Used for</th></tr></thead>
+  <tbody>
+    <tr><td>UART</td><td>VIN, GND</td><td>5 V in from the MP1584 (TX/RX stay free: they're the USB serial port)</td></tr>
+    <tr><td>I2C</td><td>3V3, IO21 (SDA), IO22 (SCL), GND</td><td>AHT30 probe, plugs straight in</td></tr>
+    <tr><td rowspan="4">SPI</td><td>IO27 (CS)</td><td>Heater: R1 470 Ω → PC817 → IRF3205 gate</td></tr>
+    <tr><td>IO23 (MOSI)</td><td>Fan: R4 100 Ω → IRLZ44N gate</td></tr>
+    <tr><td>IO18 (SCK)</td><td>HX711 clock</td></tr>
+    <tr><td>IO19 (MISO)</td><td>DS18B20 heater-outlet probe (R6 4.7 k pull-up)</td></tr>
+    <tr><td>I/O (by BOOT)</td><td>3V3, IO39, GND</td><td>HX711 data and power (IO39 is input only)</td></tr>
+    <tr><td>I/O (by I2C)</td><td>IO35</td><td>Spare (input only)</td></tr>
+    <tr><td>RGB LED</td><td>IO4, IO16, IO17</td><td>Status, as described below</td></tr>
+  </tbody>
+</table></div>
+<p><strong>RGB LED status:</strong></p>
+<ul>
+  <li>Red, blinking: fault</li>
+  <li>Yellow: heating</li>
+  <li>Blue: drying or keeping dry without heat</li>
+  <li>A brief green flash every 3 s: off and fine</li>
+</ul>
+<p><strong>The connectors are 1.25 mm pitch "MX1.25"</strong>, Molex PicoBlade style and often listed as "1.25 mm JST". They aren't JST PH (2.0 mm) or XH (2.5 mm). Buy pre-crimped MX1.25 cables. To check, a 4-pin socket's outer pins are 3.75 mm apart.</p>
+<p><strong>Leave the SD slot empty:</strong> it shares IO18, IO19 and IO23.</p>
+
+<h2 id="wiring">Wiring</h2>
+<figure><a href="wiring.svg"><img src="wiring.svg" alt="Wiring: 12 V through a 20 A fuse; an MP1584 feeds 5 V into the display board's UART VIN; an AHT30 on its I2C connector; an HX711 on IO18 and IO39 with four load cells in parallel; a DS18B20 on IO19; an IRLZ44N switching the blower from IO23; a PC817 on IO27 driving an IRF3205 that switches the 150 W heater through a KSD301 and thermal fuse." loading="lazy"></a><figcaption>Wiring (open full size). Crossing wires are not joined unless a dot is shown.</figcaption></figure>
+<ul>
+  <li><strong>Heater (about 12.5 A):</strong> 20 A fuse, 14 AWG soldered straight to Q1's legs, KSD301 16 A and thermal fuse 15 A in series. Nothing heavy runs on the perfboard.</li>
+  <li><strong>Grounds:</strong> the SPI connector has no ground pin. The perfboard's ground comes from the UART connector's GND, and every ground meets at the XT60's black wire.</li>
+  <li><strong>Heater relays:</strong> the heater is pulsed every 2 s to hold the temperature, which would wear a relay out within weeks, so it's a MOSFET. The fan could be a relay module, but the MOSFET is simpler.</li>
+</ul>
+
+<h2 id="scale">Load-cell feet</h2>
+<p>The box stands on four K1C bed strain gauges, one per foot, all wired in parallel into one HX711: every red to E+, black to E−, white to A−, green to A+. Because every foot is a sensor, their sum is the whole box wherever it rests, and the sensors stay out of the heated chamber.</p>
+<p>The reel always sits in the same place on its axle, so each foot always carries the same share of its weight. A single calibration therefore works, even though the gauges don't match exactly.</p>
+<ol>
+  <li>Tare with the reel off.</li>
+  <li>Put the 500 g weight on the axle, set its grams and press <em>Calibrate</em>.</li>
+  <li>Before closing the box, press on each foot in turn: all four must push the reading the same way. If one pulls it down, swap that foot's white and green.</li>
+</ol>
+<p>The feet carry everything, so leaning on the box or tugging the PTFE tube shows up as weight. The 10-second median smooths short touches.</p>
+
+<h2 id="firmware">Firmware</h2>
+<p>This is the same firmware as the other dryers (<a href="https://github.com/oshanrube/filament-dryer/tree/main/firmware">firmware/</a>), built as <code>dryer-nice28</code>. It has:</p>
+<ul>
+  <li><strong>Modes:</strong> Dry per material, Keep dry, Print and Off, with PID heating and the safety cut-outs.</li>
+  <li><strong>Touch UI:</strong> home, material picker, settings, and a one-step scale calibration.</li>
+  <li><strong>Wi-Fi:</strong> setup hotspot, status page, and updates over Wi-Fi.</li>
+  <li><strong>Printer Control Center API:</strong> <code>GET /api/state</code> (with <code>"board":"nice28"</code>), a WebSocket on port 81 every second, and mDNS <code>_filament-dryer._tcp</code>.</li>
+</ul>
+<p>The sensors aren't in the heated chamber, so there's no 65 °C cap: ABS and ASA dry at 70 °C.</p>
+<p><strong>Releases:</strong> push a tag like <code>fw-v0.3.0</code>. The firmware workflow runs the tests, builds all three boards, and attaches <code>dryer-nice28.bin</code> (for updates over Wi-Fi) and <code>dryer-nice28-full.bin</code> to the GitHub release. This is the same pipeline as the gate controller.</p>
+<p><strong>First flash:</strong> <code>dryer-nice28-full.bin</code> at <code>0x0</code> over USB-C, with <a href="https://espressif.github.io/esptool-js/">esptool-js</a> in Chrome or <code>esptool.py --chip esp32 write_flash 0x0 dryer-nice28-full.bin</code>.</p>
+<p><strong>If the screen looks wrong:</strong> <em>Settings → Invert colours</em> swaps the colours, and <em>Flip touch</em> steps through mirrored and swapped touch directions. Both are also <code>display_invert</code> and <code>touch_flip</code> (0–7) in <code>POST /api/config</code>.</p>
+
+<h2 id="parts">Parts</h2>
+<p>About US$66 per box, including the display board, with the "buy 2" spares and kits; the housing parts are as the 1-roll v2. Also available as <a href="bom.csv">bom.csv</a>.</p>
+<h3>Controller and sensors (≈ US$22)</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
+<tr><td>Display board: NiceMCU-32S-DEV 2.8&quot; (ESP32, ST7789 IPS, CST816D touch)</td><td>1 (you have one)</td><td>Esp32 2.8-inch St7789 Ips Touch Screen Development Board 240*320</td><td class="num">13</td><td>Screen, touch, Wi-Fi and the ESP32 in one; everything else plugs into its connectors</td></tr>
+<tr><td>Cables for its connectors: MX1.25 (1.25 mm) pre-crimped, 4-pin</td><td>3</td><td>MX1.25 4P cable 1.25mm double head</td><td class="num">1.5</td><td>UART (VIN/GND), I2C (AHT30), SPI (IO27/18/19/23). The board&#x27;s sockets are 1.25 mm Molex PicoBlade style, not JST PH or XH</td></tr>
+<tr><td>Cable: MX1.25 (1.25 mm) pre-crimped, 3-pin</td><td>1</td><td>MX1.25 3P cable 1.25mm</td><td class="num">0.5</td><td>I/O connector (3V3 / IO39 / GND) for the HX711</td></tr>
+<tr><td>Temperature + humidity: AHT30 probe</td><td>1</td><td>AHT30 temperature humidity sensor probe I2C</td><td class="num">4</td><td>Rated to 120 °C, CRC-checked readings; plugs into the I2C connector (3V3, SDA, SCL, GND)</td></tr>
+<tr><td>Heater-outlet probe: DS18B20 waterproof 1 m</td><td>1</td><td>DS18B20 waterproof probe 1m</td><td class="num">1</td><td>The firmware won&#x27;t heat without it: it catches a stalled blower</td></tr>
+<tr><td>Scale amplifier: HX711 module (Tronic, Rs 160)</td><td>1</td><td>HX711 load cell amplifier module</td><td class="num">1</td><td>All four feet in parallel on channel A. Tronic: tronic.lk/product/hx711-dual-channel-24-bit-ad-conversion-weighing-sensor</td></tr>
+<tr><td>Load-cell feet: K1C bed strain gauges</td><td>4 (you have them)</td><td>Creality K1 strain gauge</td><td class="num">0</td><td>One under each foot; wired in parallel, so the sum is the whole box</td></tr>
+<tr><td>12 V to 5 V buck: MP1584EN module</td><td>1 (buy 3)</td><td>MP1584EN mini buck module</td><td class="num">0.6</td><td>Set to 5.0 V before connecting; feeds VIN on the board&#x27;s UART connector</td></tr>
+</tbody></table></div>
+<h3>Drivers (perfboard) (≈ US$12)</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
+<tr><td>Heater MOSFET Q1: IRF3205 TO-220</td><td>1 (pack of 10)</td><td>IRF3205 TO-220</td><td class="num">2</td><td>About 2 W at 12.5 A with the 12 V gate drive</td></tr>
+<tr><td>Heatsink for Q1: TO-220 25 x 23 x 16 mm</td><td>1 (pack)</td><td>TO-220 heatsink 25x23x16mm</td><td class="num">1</td><td></td></tr>
+<tr><td>Gate optocoupler OK1: PC817 DIP-4</td><td>1 (pack)</td><td>PC817 DIP-4</td><td class="num">0.5</td><td>Drives Q1&#x27;s gate from 12 V</td></tr>
+<tr><td>Fan MOSFET Q2: IRLZ44N TO-220</td><td>1 (pack of 10)</td><td>IRLZ44N TO-220</td><td class="num">2</td><td>Logic-level: fully on from 3.3 V</td></tr>
+<tr><td>Flyback diode D1: 1N5819</td><td>1 (pack)</td><td>1N5819 DO-41</td><td class="num">0.5</td><td>Across the blower</td></tr>
+<tr><td>Resistors, 1/4 W (100 R, 470 R, 1 k, 4.7 k, 10 k)</td><td>1 kit</td><td>1/4W metal film resistor kit</td><td class="num">2.5</td><td>R1 470 R, R2 1 k, R3 10 k, R4 100 R, R5 10 k, R6 4.7 k</td></tr>
+<tr><td>Capacitors: 100 uF 25 V, 100 nF</td><td>1 kit each</td><td>electrolytic capacitor kit + 100nF ceramic capacitor</td><td class="num">2</td><td>Across the 12 V input</td></tr>
+<tr><td>Board: double-sided prototype board 5 x 7 cm</td><td>1 (pack of 10)</td><td>5x7cm double sided prototype PCB</td><td class="num">1.5</td><td>MP1584, drivers, HX711 and the junction for the four feet</td></tr>
+<tr><td>Screw terminals 5.08 mm 2-pin</td><td>4</td><td>KF128 5.08mm 2 pin screw terminal</td><td class="num">0.5</td><td>12 V in, blower, and the feet&#x27;s junction</td></tr>
+</tbody></table></div>
+<h3>Heating and air (≈ US$20)</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
+<tr><td>PTC air heater 12 V 150 W</td><td>1 (buy 2)</td><td>PTC heater 12V 150W insulated aluminium</td><td class="num">10</td><td>The same heater as the 1-roll boxes</td></tr>
+<tr><td>Blower: 5015 12 V dual ball bearing</td><td>1 (buy 2)</td><td>5015 blower 12V dual ball bearing</td><td class="num">7</td><td></td></tr>
+<tr><td>KSD301 85 °C normally closed 16 A</td><td>2</td><td>KSD301 85 normally closed 16A</td><td class="num">1.5</td><td>Hardware cut-out, resets as it cools</td></tr>
+<tr><td>Thermal fuse 92 °C 15 A</td><td>10-pack</td><td>thermal fuse 92C 15A</td><td class="num">1.5</td><td>One-shot last resort</td></tr>
+</tbody></table></div>
+<h3>Power and wiring (≈ US$12)</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Part</th><th>Qty</th><th>AliExpress search</th><th>≈ US$</th><th>Why this one</th></tr></thead><tbody>
+<tr><td>XT60 male + female pair</td><td>1</td><td>XT60 male female pair</td><td class="num">0.5</td><td></td></tr>
+<tr><td>Inline ATO fuse holder (14 AWG) + 20 A fuses</td><td>1</td><td>inline ATO blade fuse holder 14AWG 20A</td><td class="num">2</td><td>F1 on the + lead</td></tr>
+<tr><td>Heater-path wire 14 AWG silicone</td><td>2 m red + 2 m black</td><td>14AWG silicone wire</td><td class="num">4</td><td>About 12.5 A</td></tr>
+<tr><td>Signal wire 22 AWG silicone</td><td>set</td><td>22AWG silicone wire 6 colours</td><td class="num">5</td><td>Feet, probes, blower</td></tr>
+</tbody></table></div>
+
+<h2 id="build">Build and test</h2>
+<ol>
+  <li><strong>Buck:</strong> set the MP1584 to 5.0 V before connecting it to the board's VIN.</li>
+  <li><strong>Flash and check:</strong> flash <code>dryer-nice28-full.bin</code> over USB-C. The home screen should appear. Fix colours or touch in Settings if needed.</li>
+  <li><strong>Probes:</strong> plug in the AHT30 and the DS18B20, and check both read in the status bar and on <code>http://filament-dryer-xxxx.local/</code>.</li>
+  <li><strong>Drivers:</strong> with the heater disconnected, select Dry and measure Q1's gate: about 11 V while on, 0 V at power-up. The blower should run.</li>
+  <li><strong>Scale:</strong> tare with the reel off, calibrate with the 500 g weight on the axle, and press each foot to check the polarity.</li>
+  <li><strong>Safety parts:</strong> check the KSD301 opens with a hot-air gun, then run the first heat attended.</li>
+</ol>
+
+<footer>Built from <code>1-roll-lite/page.html</code> and <code>1-roll-lite/bom.csv</code> by <code>tools/build_site.py</code>.</footer>
+</main>
+</body>
+</html>

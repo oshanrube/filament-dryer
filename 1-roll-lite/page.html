@@ -1,0 +1,97 @@
+<header>
+  <h1>Single-Reel Dryer Lite: Display Board</h1>
+  <p class="lead">A simpler single-reel dryer built around the NiceMCU-32S-DEV 2.8" display board: an ESP32 with its own colour touch screen, so the controller and the front panel are one part. An AHT30 measures temperature and humidity, four K1C strain gauges under the feet weigh the reel, and two MOSFETs on a small perfboard switch the 150 W heater and the blower. It reports to the Printer Control Center over Wi-Fi with the same API as the other dryers.</p>
+  <p class="meta">Plan as of 2026-12-22 · parts about US${{BOM_PER_BOX}} per box, display board included, housing as the 1-roll v2.</p>
+  <div class="links">
+    <a href="wiring.svg">Wiring (SVG)</a>
+    <a href="bom.csv">Parts list (CSV)</a>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#board">The display board and its pins</a></li>
+    <li><a href="#wiring">Wiring</a></li>
+    <li><a href="#scale">Load-cell feet</a></li>
+    <li><a href="#firmware">Firmware</a></li>
+    <li><a href="#parts">Parts</a></li>
+    <li><a href="#build">Build and test</a></li>
+  </ol>
+</nav>
+
+<h2 id="board">The display board and its pins</h2>
+<p>The board (silkscreen <code>NiceMCU_32S_DEV2.0</code>, an XH-32S ESP32 module with 4 MB flash and no PSRAM) drives its own screen and touch.</p>
+<ul>
+  <li><strong>Screen:</strong> ST7789, 240 × 320 IPS, on GPIO13/14/15/12.</li>
+  <li><strong>Backlight:</strong> GPIO25.</li>
+  <li><strong>Touch:</strong> CST816D at I2C 0x15, on GPIO33/32, interrupt on 36.</li>
+</ul>
+<p>These come from the maker's demo code (<a href="https://github.com/NiceMCU-01/NiceMCU-32S-DEV_2.8IPS">NiceMCU-01/NiceMCU-32S-DEV_2.8IPS</a>, <code>Factory_UI/BoardConfig.h</code>). The rest is used through its small connectors:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Connector (as printed)</th><th>Pin</th><th>Used for</th></tr></thead>
+  <tbody>
+    <tr><td>UART</td><td>VIN, GND</td><td>5 V in from the MP1584 (TX/RX stay free: they're the USB serial port)</td></tr>
+    <tr><td>I2C</td><td>3V3, IO21 (SDA), IO22 (SCL), GND</td><td>AHT30 probe, plugs straight in</td></tr>
+    <tr><td rowspan="4">SPI</td><td>IO27 (CS)</td><td>Heater: R1 470 Ω → PC817 → IRF3205 gate</td></tr>
+    <tr><td>IO23 (MOSI)</td><td>Fan: R4 100 Ω → IRLZ44N gate</td></tr>
+    <tr><td>IO18 (SCK)</td><td>HX711 clock</td></tr>
+    <tr><td>IO19 (MISO)</td><td>DS18B20 heater-outlet probe (R6 4.7 k pull-up)</td></tr>
+    <tr><td>I/O (by BOOT)</td><td>3V3, IO39, GND</td><td>HX711 data and power (IO39 is input only)</td></tr>
+    <tr><td>I/O (by I2C)</td><td>IO35</td><td>Spare (input only)</td></tr>
+    <tr><td>RGB LED</td><td>IO4, IO16, IO17</td><td>Status, as described below</td></tr>
+  </tbody>
+</table></div>
+<p><strong>RGB LED status:</strong></p>
+<ul>
+  <li>Red, blinking: fault</li>
+  <li>Yellow: heating</li>
+  <li>Blue: drying or keeping dry without heat</li>
+  <li>A brief green flash every 3 s: off and fine</li>
+</ul>
+<p><strong>The connectors are 1.25 mm pitch "MX1.25"</strong>, Molex PicoBlade style and often listed as "1.25 mm JST". They aren't JST PH (2.0 mm) or XH (2.5 mm). Buy pre-crimped MX1.25 cables. To check, a 4-pin socket's outer pins are 3.75 mm apart.</p>
+<p><strong>Leave the SD slot empty:</strong> it shares IO18, IO19 and IO23.</p>
+
+<h2 id="wiring">Wiring</h2>
+<figure><a href="wiring.svg"><img src="wiring.svg" alt="Wiring: 12 V through a 20 A fuse; an MP1584 feeds 5 V into the display board's UART VIN; an AHT30 on its I2C connector; an HX711 on IO18 and IO39 with four load cells in parallel; a DS18B20 on IO19; an IRLZ44N switching the blower from IO23; a PC817 on IO27 driving an IRF3205 that switches the 150 W heater through a KSD301 and thermal fuse." loading="lazy"></a><figcaption>Wiring (open full size). Crossing wires are not joined unless a dot is shown.</figcaption></figure>
+<ul>
+  <li><strong>Heater (about 12.5 A):</strong> 20 A fuse, 14 AWG soldered straight to Q1's legs, KSD301 16 A and thermal fuse 15 A in series. Nothing heavy runs on the perfboard.</li>
+  <li><strong>Grounds:</strong> the SPI connector has no ground pin. The perfboard's ground comes from the UART connector's GND, and every ground meets at the XT60's black wire.</li>
+  <li><strong>Heater relays:</strong> the heater is pulsed every 2 s to hold the temperature, which would wear a relay out within weeks, so it's a MOSFET. The fan could be a relay module, but the MOSFET is simpler.</li>
+</ul>
+
+<h2 id="scale">Load-cell feet</h2>
+<p>The box stands on four K1C bed strain gauges, one per foot, all wired in parallel into one HX711: every red to E+, black to E−, white to A−, green to A+. Because every foot is a sensor, their sum is the whole box wherever it rests, and the sensors stay out of the heated chamber.</p>
+<p>The reel always sits in the same place on its axle, so each foot always carries the same share of its weight. A single calibration therefore works, even though the gauges don't match exactly.</p>
+<ol>
+  <li>Tare with the reel off.</li>
+  <li>Put the 500 g weight on the axle, set its grams and press <em>Calibrate</em>.</li>
+  <li>Before closing the box, press on each foot in turn: all four must push the reading the same way. If one pulls it down, swap that foot's white and green.</li>
+</ol>
+<p>The feet carry everything, so leaning on the box or tugging the PTFE tube shows up as weight. The 10-second median smooths short touches.</p>
+
+<h2 id="firmware">Firmware</h2>
+<p>This is the same firmware as the other dryers (<a href="https://github.com/oshanrube/filament-dryer/tree/main/firmware">firmware/</a>), built as <code>dryer-nice28</code>. It has:</p>
+<ul>
+  <li><strong>Modes:</strong> Dry per material, Keep dry, Print and Off, with PID heating and the safety cut-outs.</li>
+  <li><strong>Touch UI:</strong> home, material picker, settings, and a one-step scale calibration.</li>
+  <li><strong>Wi-Fi:</strong> setup hotspot, status page, and updates over Wi-Fi.</li>
+  <li><strong>Printer Control Center API:</strong> <code>GET /api/state</code> (with <code>"board":"nice28"</code>), a WebSocket on port 81 every second, and mDNS <code>_filament-dryer._tcp</code>.</li>
+</ul>
+<p>The sensors aren't in the heated chamber, so there's no 65 °C cap: ABS and ASA dry at 70 °C.</p>
+<p><strong>Releases:</strong> push a tag like <code>fw-v0.3.0</code>. The firmware workflow runs the tests, builds all three boards, and attaches <code>dryer-nice28.bin</code> (for updates over Wi-Fi) and <code>dryer-nice28-full.bin</code> to the GitHub release. This is the same pipeline as the gate controller.</p>
+<p><strong>First flash:</strong> <code>dryer-nice28-full.bin</code> at <code>0x0</code> over USB-C, with <a href="https://espressif.github.io/esptool-js/">esptool-js</a> in Chrome or <code>esptool.py --chip esp32 write_flash 0x0 dryer-nice28-full.bin</code>.</p>
+<p><strong>If the screen looks wrong:</strong> <em>Settings → Invert colours</em> swaps the colours, and <em>Flip touch</em> steps through mirrored and swapped touch directions. Both are also <code>display_invert</code> and <code>touch_flip</code> (0–7) in <code>POST /api/config</code>.</p>
+
+<h2 id="parts">Parts</h2>
+<p>About US${{BOM_PER_BOX}} per box, including the display board, with the "buy 2" spares and kits; the housing parts are as the 1-roll v2. Also available as <a href="bom.csv">bom.csv</a>.</p>
+{{BOM_TABLES}}
+
+<h2 id="build">Build and test</h2>
+<ol>
+  <li><strong>Buck:</strong> set the MP1584 to 5.0 V before connecting it to the board's VIN.</li>
+  <li><strong>Flash and check:</strong> flash <code>dryer-nice28-full.bin</code> over USB-C. The home screen should appear. Fix colours or touch in Settings if needed.</li>
+  <li><strong>Probes:</strong> plug in the AHT30 and the DS18B20, and check both read in the status bar and on <code>http://filament-dryer-xxxx.local/</code>.</li>
+  <li><strong>Drivers:</strong> with the heater disconnected, select Dry and measure Q1's gate: about 11 V while on, 0 V at power-up. The blower should run.</li>
+  <li><strong>Scale:</strong> tare with the reel off, calibrate with the 500 g weight on the axle, and press each foot to check the polarity.</li>
+  <li><strong>Safety parts:</strong> check the KSD301 opens with a hot-air gun, then run the first heat attended.</li>
+</ol>

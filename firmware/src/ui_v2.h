@@ -1,5 +1,7 @@
-// Touch screen for the 1-roll v2 board: a 2.8" 320x240 ILI9341 with an FT6336 capacitive touch
-// controller, driven by LovyanGFX and LVGL 8. Included by main.cpp (DRYER_BOARD_V2 only), after the
+// Touch screen for the touch boards, driven by LovyanGFX and LVGL 8:
+//   1-roll v2 (DRYER_BOARD_V2): a 2.8" 320x240 ILI9341 module with an FT6336 capacitive touch controller
+//   1-roll lite (DRYER_BOARD_NICE28): the NiceMCU-32S-DEV board's own 2.8" ST7789 and CST816D touch
+// UI_TWIN_SCALE picks the two-cell scale page (else one HX711), UI_FEEDER adds the feeder page. Included by main.cpp (DRYER_BOARD_V2 only), after the
 // snapshot, the command queue and the network globals it uses.
 //
 // The UI runs in its own task. Like the web API it only reads snapshot() and sends commands to the
@@ -26,6 +28,57 @@ static constexpr int W = 320, H = 240;
 
 // ------------------------------------------------------------------------------------------------ hardware
 #ifndef UI_SIM
+#if DRYER_BOARD_NICE28
+// The maker's demo (NiceMCU-01/NiceMCU-32S-DEV_2.8IPS) runs this panel at 24 MHz; 27 MHz is the
+// nearest step LovyanGFX offers above it. Screen and touch reset share the module's EN line.
+class Lcd : public lgfx::LGFX_Device {
+  lgfx::Panel_ST7789 panel_;
+  lgfx::Bus_SPI bus_;
+  lgfx::Touch_CST816S touch_;   // CST816D, address 0x15
+
+ public:
+  Lcd() {
+    {
+      auto c = bus_.config();
+      c.spi_host = SPI2_HOST;
+      c.spi_mode = 0;
+      c.freq_write = 27000000;
+      c.freq_read = 16000000;
+      c.pin_sclk = pin::TFT_SCK;
+      c.pin_mosi = pin::TFT_MOSI;
+      c.pin_miso = -1;
+      c.pin_dc = pin::TFT_DC;
+      c.dma_channel = SPI_DMA_CH_AUTO;
+      bus_.config(c);
+      panel_.setBus(&bus_);
+    }
+    {
+      auto c = panel_.config();
+      c.pin_cs = pin::TFT_CS;
+      c.pin_rst = pin::TFT_RST;
+      c.panel_width = 240;
+      c.panel_height = 320;
+      c.readable = false;
+      panel_.config(c);
+    }
+    {
+      auto c = touch_.config();
+      c.i2c_port = 1;
+      c.pin_sda = pin::TP_SDA;
+      c.pin_scl = pin::TP_SCL;
+      c.pin_int = pin::TP_INT;
+      c.pin_rst = pin::TP_RST;
+      c.i2c_addr = 0x15;
+      c.freq = 400000;
+      c.x_min = 0; c.x_max = 239;
+      c.y_min = 0; c.y_max = 319;
+      touch_.config(c);
+      panel_.setTouch(&touch_);
+    }
+    setPanel(&panel_);
+  }
+};
+#else
 class Lcd : public lgfx::LGFX_Device {
   lgfx::Panel_ILI9341 panel_;
   lgfx::Bus_SPI bus_;
@@ -73,6 +126,7 @@ class Lcd : public lgfx::LGFX_Device {
     setPanel(&panel_);
   }
 };
+#endif
 
 static Lcd lcd;
 #endif
@@ -144,7 +198,10 @@ static lv_obj_t* page(const char* title, lv_obj_t** body, lv_obj_t** backTo) {
 }
 
 // ------------------------------------------------------------------------------------------------ screens
-static lv_obj_t *scrHome, *scrMaterial, *scrSettings, *scrScale, *scrFeeder;
+static lv_obj_t *scrHome, *scrMaterial, *scrSettings, *scrScale;
+#if UI_FEEDER
+static lv_obj_t* scrFeeder;
+#endif
 // home
 static lv_obj_t *lblMode, *lblNet, *lblTemp, *lblRh, *lblReel, *lblInfo, *banner, *lblBanner;
 static lv_obj_t* modeBtns[4];   // Dry, Keep dry, Print, Off
@@ -155,12 +212,16 @@ static lv_obj_t* matLabels[16];
 // settings
 static lv_obj_t *lblAbout, *lblFlip;
 // scale
-static lv_obj_t *lblCells, *lblCal, *lblWeight, *lblEmpty, *lblDrift, *btnLearnLbl;
+static lv_obj_t *lblCells, *lblCal, *lblWeight, *lblEmpty;
 static int calWeight = 500, emptyReel = -1;
+#if UI_TWIN_SCALE
+static lv_obj_t *lblDrift, *btnLearnLbl;
 static bool learningShown = false;
-// feeder
+#endif
+#if UI_FEEDER
 static lv_obj_t *lblFeed, *lblFeedSub, *lblFeedSg, *lblFeedNote;
 static int feedSgShown = 0;
+#endif
 
 static void go(lv_obj_t* scr) { lv_scr_load_anim(scr, LV_SCR_LOAD_ANIM_NONE, 0, 0, false); }
 
@@ -172,7 +233,7 @@ static void fillMaterials() {
   for (size_t i = 0; i < MATERIAL_COUNT && i < 16; i++) {
     const Material& m = MATERIALS[i];
     float c = pickFor == Mode::Dry ? m.dryC : m.feedC;
-    if (c > 65) c = 65;   // the controller caps it too
+    if (UI_TWIN_SCALE && c > 65) c = 65;   // v2: cells in the chamber, the controller caps it too
     if (pickFor == Mode::Dry)
       snprintf(texts[i], sizeof texts[i], "%s\n%.0f\xC2\xB0" "C \xE2\x80\xA2 %lu h", m.name, c, (unsigned long)(m.dryMin / 60));
     else
@@ -207,7 +268,11 @@ static void onScale(lv_event_t*) { click(); go(scrScale); }
 
 static void onFlip(lv_event_t*) {
   click();
-  send(CmdType::SetTouchFlip, (g_touchFlip + 1) & 3);
+  send(CmdType::SetTouchFlip, (g_touchFlip + 1) & 7);
+}
+static void onInvert(lv_event_t*) {
+  click();
+  send(CmdType::SetDisplayInvert, 0, g_displayInvert ? 0.0f : 1.0f);
 }
 
 static void onForgetWifiConfirm(lv_event_t* e) {
@@ -235,15 +300,23 @@ static void onTare(lv_event_t*) {
   click();
   static const char* btns[] = {"Tare", "Cancel", ""};
   lv_obj_t* box = lv_msgbox_create(nullptr, "Tare the scale?",
-                                   "Take the reel off first: the axle and its cones only.", btns, false);
+                                   UI_TWIN_SCALE ? "Take the reel off first: the axle and its cones only."
+                                                 : "Take the reel off first: the empty box, axle in place.", btns, false);
   lv_obj_add_event_cb(box, onTareConfirm, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_center(box);
 }
 
+#if UI_TWIN_SCALE
 static void onCal(lv_event_t* e) {
   click();
   send(CmdType::CalPoint, (int)(intptr_t)lv_event_get_user_data(e), (float)calWeight);
 }
+#else
+static void onCalSingle(lv_event_t*) {   // one HX711: the weight on the axle, one step
+  click();
+  send(CmdType::Calibrate, 0, (float)calWeight);
+}
+#endif
 
 static void onWeightStep(lv_event_t* e) {
   click();
@@ -266,10 +339,13 @@ static void onEmptySet(lv_event_t*) {
   if (emptyReel >= 0) send(CmdType::SetEmptyReel, 0, (float)emptyReel);
 }
 
+#if UI_TWIN_SCALE
 static void onLearn(lv_event_t*) {
   click();
   send(CmdType::LearnDrift, 0, learningShown ? 0.0f : 1.0f);
 }
+#endif
+#if UI_FEEDER
 
 static void onFeedAct(lv_event_t* e) { click(); send(CmdType::FeederAction, (int)(intptr_t)lv_event_get_user_data(e)); }
 static void onFeedSgStep(lv_event_t* e) {
@@ -282,6 +358,7 @@ static void onFeedSgStep(lv_event_t* e) {
   send(CmdType::FeederConfig, (int)FeedKey::Sgthrs, (float)v);
 }
 static void onFeeder(lv_event_t*) { click(); go(scrFeeder); }
+#endif
 
 static void buildHome() {
   scrHome = lv_obj_create(nullptr);
@@ -356,11 +433,14 @@ static void buildSettings() {
   lv_obj_t* body;
   scrSettings = page("Settings", &body, &scrHome);
   button(body, "Scale and calibration " LV_SYMBOL_RIGHT, onScale, nullptr, LV_PCT(100), 44);
+#if UI_FEEDER
   button(body, "Filament feeder " LV_SYMBOL_RIGHT, onFeeder, nullptr, LV_PCT(100), 44);
+#endif
   lblAbout = label(body, &lv_font_montserrat_14, "");
   lv_obj_t* r = row(body);
   button(r, "Flip touch", onFlip, nullptr, 120, 40);
   lblFlip = label(r, &lv_font_montserrat_14, "");
+  button(body, "Invert colours", onInvert, nullptr, LV_PCT(100), 40);
   button(body, LV_SYMBOL_WIFI " Forget Wi-Fi", onForgetWifi, nullptr, LV_PCT(100), 40);
 }
 
@@ -379,9 +459,13 @@ static void buildScale() {
 
   lv_obj_t* r2 = row(body);
   button(r2, "Tare", onTare, nullptr, 62, 44);
+#if UI_TWIN_SCALE
   button(r2, "Left\nend", onCal, (void*)(intptr_t)CalStep::Left, 70, 44);
   button(r2, "Right\nend", onCal, (void*)(intptr_t)CalStep::Right, 70, 44);
   button(r2, "Middle", onCal, (void*)(intptr_t)CalStep::Centre, 82, 44);
+#else
+  button(r2, "Calibrate", onCalSingle, nullptr, 110, 44);
+#endif
 
   lv_obj_t* r3 = row(body);
   label(r3, &lv_font_montserrat_14, "Empty reel");
@@ -390,11 +474,20 @@ static void buildScale() {
   button(r3, LV_SYMBOL_PLUS, onEmptyStep, (void*)(intptr_t)5, 40, 40);
   button(r3, "Set", onEmptySet, nullptr, 52, 40);
 
+#if UI_TWIN_SCALE
   lblDrift = label(body, &lv_font_montserrat_14, "");
   lv_obj_t* lb = button(body, "", onLearn, nullptr, LV_PCT(100), 40);
   btnLearnLbl = lv_obj_get_child(lb, 0);
+#else
+  lv_obj_t* help = label(body, &lv_font_montserrat_14,
+                         "Tare with the reel off. Then put the weight on the axle, set its grams and press "
+                         "Calibrate. The load-cell feet carry the whole box: don't lean on it while it weighs.");
+  lv_obj_set_width(help, W - 16);
+  lv_label_set_long_mode(help, LV_LABEL_LONG_WRAP);
+#endif
 }
 
+#if UI_FEEDER
 static void buildFeeder() {
   lv_obj_t* body;
   scrFeeder = page("Feeder", &body, &scrSettings);
@@ -432,6 +525,7 @@ static const char* feedResultText(FeedResult r) {
     default: return "";
   }
 }
+#endif
 
 // ------------------------------------------------------------------------------------------------ refresh
 static const char* faultText(Fault f) {
@@ -485,7 +579,7 @@ static void refresh(lv_timer_t*) {
   else lv_label_set_text_fmt(lblReel, "Reel %.0f g \xE2\x80\xA2 %.0f m", s.gramsLeft, s.metresLeft);
   char outlet[24] = "no outlet probe";
   if (s.outletOk) snprintf(outlet, sizeof outlet, "outlet %.0f\xC2\xB0" "C", s.outletC);
-  if (s.feedState == FeedState::Loading || s.feedState == FeedState::Unloading)
+  if (UI_FEEDER && (s.feedState == FeedState::Loading || s.feedState == FeedState::Unloading))
     lv_label_set_text_fmt(lblInfo, "Feeder: %s %.0f mm", s.feedState == FeedState::Loading ? "loading" : "unloading", s.feedProgress);
   else
     lv_label_set_text_fmt(lblInfo, "Heater %d%% \xE2\x80\xA2 blower %s \xE2\x80\xA2 %s%s", (int)(s.duty * 100 + 0.5f),
@@ -501,20 +595,29 @@ static void refresh(lv_timer_t*) {
   lv_label_set_text_fmt(lblAbout, "%s\n%s  %s\nfirmware %s", g_name.c_str(),
                         WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "not connected",
                         WiFi.status() == WL_CONNECTED ? (String(WiFi.RSSI()) + " dBm").c_str() : "", VERSION);
-  static const char* flips[] = {"normal", "mirror x", "mirror y", "mirror x + y"};
-  lv_label_set_text(lblFlip, flips[g_touchFlip & 3]);
+  static const char* flips[] = {"normal", "mirror x", "mirror y", "mirror x + y",
+                                "swap x/y", "swap, mirror x", "swap, mirror y", "swap, mirror both"};
+  lv_label_set_text(lblFlip, flips[g_touchFlip & 7]);
 
   // scale
+#if UI_TWIN_SCALE
   if (s.scaleOk && s.scaleCalibrated)
     lv_label_set_text_fmt(lblCells, "Left %.0f g + right %.0f g = %.0f g\nReel left %.0f g (empty reel %.0f g)", s.cellG[0], s.cellG[1], s.grams,
                           s.gramsLeft, s.emptyReelG);
   else
     lv_label_set_text(lblCells, s.scaleOk ? "Not calibrated: Tare, then Left end and Right end" : "No reading from the load cells");
+#else
+  if (s.scaleOk && s.scaleCalibrated)
+    lv_label_set_text_fmt(lblCells, "On the scale %.0f g\nReel left %.0f g (empty reel %.0f g)", s.grams, s.gramsLeft, s.emptyReelG);
+  else
+    lv_label_set_text(lblCells, s.scaleOk ? "Not calibrated: Tare, then Calibrate" : "No reading from the load cells");
+#endif
   lv_label_set_text(lblCal, s.calStatus);
   if (emptyReel < 0) {   // first time: show the stored value
     emptyReel = (int)(s.emptyReelG + 0.5f);
     lv_label_set_text_fmt(lblEmpty, "%d g", emptyReel);
   }
+#if UI_TWIN_SCALE
   learningShown = s.learning;
   if (s.learning)
     lv_label_set_text_fmt(lblDrift, "Learning drift: %lu samples over %.1f\xC2\xB0" "C", (unsigned long)s.learnSamples, s.learnSpanC);
@@ -523,7 +626,9 @@ static void refresh(lv_timer_t*) {
   else
     lv_label_set_text(lblDrift, "Drift: not learned (leave a reel on, run one Dry)");
   lv_label_set_text(btnLearnLbl, s.learning ? "Stop learning drift" : "Start learning drift");
+#endif
 
+#if UI_FEEDER
   // feeder
   switch (s.feedState) {
     case FeedState::Loading: lv_label_set_text_fmt(lblFeed, "Loading %.0f mm", s.feedProgress); break;
@@ -544,6 +649,7 @@ static void refresh(lv_timer_t*) {
   lv_label_set_text(lblFeedNote, !s.feedDriverOk ? "TMC2209 not answering: check its UART wires"
                                    : s.feedSgthrs == 0 ? "Stall not learnt: loads stop at the maximum length only. Press Learn."
                                    : s.feedNote);
+#endif
 }
 
 // ------------------------------------------------------------------------------------------------ LVGL glue
@@ -564,6 +670,10 @@ static void touchCb(lv_indev_drv_t*, lv_indev_data_t* d) {
     if (!backlightOn) { setBacklight(true); swallowTouch = true; }   // a touch on a dark screen only wakes it
     if (swallowTouch) { d->state = LV_INDEV_STATE_REL; return; }
     uint8_t f = g_touchFlip;
+    if (f & 4) {   // axes swapped on this panel: rescale each onto the other
+      uint16_t nx = (uint32_t)y * (W - 1) / (H - 1), ny = (uint32_t)x * (H - 1) / (W - 1);
+      x = nx; y = ny;
+    }
     if (x >= W) x = W - 1;
     if (y >= H) y = H - 1;
     if (f & 1) x = W - 1 - x;
@@ -580,14 +690,22 @@ static void touchCb(lv_indev_drv_t*, lv_indev_data_t* d) {
 static void uiTask(void*) {
   ledcSetup(0, 5000, 8);
   ledcAttachPin(pin::TFT_BL, 0);
+#if DRYER_BOARD_NICE28
+  pinMode(pin::LCD_PULSE, OUTPUT);       // as the maker's demo does before starting the panel
+  digitalWrite(pin::LCD_PULSE, LOW);
+  delay(20);
+  digitalWrite(pin::LCD_PULSE, HIGH);
+#endif
   lcd.init();
   lcd.setRotation(1);   // landscape, 320 x 240
+  bool inverted = g_displayInvert;
+  lcd.invertDisplay(inverted);
   lcd.fillScreen(TFT_BLACK);
   setBacklight(true);
 
   lv_init();
   static lv_disp_draw_buf_t buf;
-  const size_t px = W * 40;   // two 40-line buffers in DMA-capable RAM
+  const size_t px = W * (DRYER_BOARD_NICE28 ? 24 : 40);   // two buffers in DMA-capable RAM (no PSRAM on the NiceMCU)
   lv_color_t* b1 = (lv_color_t*)heap_caps_malloc(px * sizeof(lv_color_t), MALLOC_CAP_DMA);
   lv_color_t* b2 = (lv_color_t*)heap_caps_malloc(px * sizeof(lv_color_t), MALLOC_CAP_DMA);
   lv_disp_draw_buf_init(&buf, b1, b2, px);
@@ -610,7 +728,9 @@ static void uiTask(void*) {
   buildMaterial();
   buildSettings();
   buildScale();
+#if UI_FEEDER
   buildFeeder();
+#endif
   lv_scr_load(scrHome);
   lv_timer_create(refresh, 500, nullptr);
   refresh(nullptr);
@@ -623,6 +743,7 @@ static void uiTask(void*) {
     last = now;
     lv_timer_handler();
     if (backlightOn && now - lastTouchMs > kBacklightOffMs) setBacklight(false);
+    if (inverted != g_displayInvert) { inverted = g_displayInvert; lcd.invertDisplay(inverted); lv_obj_invalidate(lv_scr_act()); }
     vTaskDelay(pdMS_TO_TICKS(5));
   }
 }

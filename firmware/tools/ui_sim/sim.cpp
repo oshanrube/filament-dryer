@@ -1,6 +1,17 @@
 // Renders the v2 touch screens on a PC with stub data, to check the 320 x 240 layout without the
 // hardware. Built and run by run.sh; writes one PNG per screen (via ppm2png.py).
 #define UI_SIM 1
+// which board's screens: the defaults are the 1-roll v2 (two cells, feeder); run.sh passes
+// -DUI_TWIN_SCALE=0 -DUI_FEEDER=0 -DDRYER_BOARD_NICE28=1 for the NiceMCU board
+#ifndef UI_TWIN_SCALE
+#define UI_TWIN_SCALE 1
+#endif
+#ifndef UI_FEEDER
+#define UI_FEEDER 1
+#endif
+#ifndef DRYER_BOARD_NICE28
+#define DRYER_BOARD_NICE28 0
+#endif
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -27,7 +38,7 @@ static uint32_t simMillis = 1000;
 static uint32_t millis() { return simMillis; }
 static void ledcWrite(int, int) {}
 enum class CmdType : uint8_t { SetMode, SetMaterial, ClearFault, Tare, Calibrate, SetEmptyReel, SetMmPerPulse, SetRunoutInvert, ResetMotion,
-                              CalPoint, LearnDrift, SetTouchFlip, Beep, FeederAction, FeederConfig };
+                              CalPoint, LearnDrift, SetTouchFlip, Beep, FeederAction, FeederConfig, SetDisplayInvert };
 enum class FeedAct : int { Load = 0, Unload = 1, Stop = 2, Calibrate = 3 };
 enum class FeedKey : int { Speed = 0, Current = 1, StepsPerMm = 2, MaxMm = 3, Sgthrs = 4, Invert = 5, AutoLoad = 6 };
 enum class CalStep : int { Left = 0, Right = 1, Centre = 2 };
@@ -35,6 +46,7 @@ struct Cmd { CmdType type; Mode mode; int material; float value; };
 static bool sendCmd(const Cmd&) { return true; }
 static volatile bool g_wifiResetRequested = false;
 static volatile uint8_t g_touchFlip = 0;
+static volatile bool g_displayInvert = false;
 struct Snapshot {
   bool chamberOk = false; float chamberC = 0, chamberRh = 0; const char* chamberSensor = "none";
   bool bayOk = false; float bayC = 0, bayRh = 0;
@@ -96,7 +108,10 @@ int main() {
   disp.hor_res = ui::W; disp.ver_res = ui::H; disp.flush_cb = simFlush; disp.draw_buf = &buf;
   lv_disp_t* d = lv_disp_drv_register(&disp);
   lv_disp_set_theme(d, lv_theme_default_init(d, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_ORANGE), true, &lv_font_montserrat_14));
-  ui::buildHome(); ui::buildMaterial(); ui::buildSettings(); ui::buildScale(); ui::buildFeeder();
+  ui::buildHome(); ui::buildMaterial(); ui::buildSettings(); ui::buildScale();
+#if UI_FEEDER
+  ui::buildFeeder();
+#endif
 
   // drying ABS, calibrated scale
   Snapshot& s = g_sim;
@@ -118,10 +133,12 @@ int main() {
   // the feeder: loading, then loaded
   s.feedDriverOk = true; s.feedSgthrs = 48; s.feedFilament = true; s.feedState = FeedState::Loading; s.feedProgress = 345;
   s.feedMoving = true; s.feedSg = 236; s.feedNote = "stall sensitivity learnt";
+#if UI_FEEDER
   show(ui::scrHome, "8-home-loading");
   show(ui::scrFeeder, "9-feeder-loading");
   s.feedState = FeedState::Idle; s.feedMoving = false; s.feedResult = FeedResult::Loaded; s.feedInTube = 812;
   show(ui::scrFeeder, "9b-feeder-loaded");
+#endif
   s.feedState = FeedState::Idle; s.feedResult = FeedResult::None; s.feedInTube = -1;
   // a fault, no Wi-Fi, scale not calibrated
   s.fault = Fault::OutletOverTemp; s.mode = Mode::Off; s.duty = 0; s.scaleCalibrated = false; WiFi.st = 0;
